@@ -1,0 +1,104 @@
+{
+  "#2E6E9E": {
+    "name": "大洋",
+    "category": "",
+    "role": "sea",
+    "note": "サンプル地図"
+  },
+  "#5FA8D3": {
+    "name": "大鏡湖",
+    "category": "",
+    "role": "lake",
+    "note": "サンプル地図（内陸湖）"
+  },
+  "#81B29A": {
+    "name": "カストラ共和国",
+    "category": "国",
+    "role": "land",
+    "note": "サンプル地図"
+  },
+  "#8AB17D": {
+    "name": "ガルダ帝国",
+    "category": "国",
+    "role": "land",
+    "note": "サンプル地図"
+  },
+  "#90BE6D": {
+    "name": "サンゴ群島",
+    "category": "国",
+    "role": "land",
+    "note": "サンプル地図"
+  },
+  "#9C89B8": {
+    "name": "エスペリア",
+    "category": "国",
+    "role": "land",
+    "note": "サンプル地図（日付変更線をまたぐ）"
+  },
+  "#B5838D": {
+    "name": "イスカ連合",
+    "category": "国",
+    "role": "land",
+    "note": "サンプル地図"
+  },
+  "#B8B2A7": {
+    "name": "無主地（係争地帯）",
+    "category": "",
+    "role": "excluded",
+    "note": "サンプル地図（未所属地）"
+  },
+  "#C08497": {
+    "name": "ドラヴィア公国",
+    "category": "国",
+    "role": "land",
+    "note": "サンプル地図"
+  },
+  "#CDB4DB": {
+    "name": "ルミナ南極領",
+    "category": "国",
+    "role": "land",
+    "note": "サンプル地図"
+  },
+  "#D8E2DC": {
+    "name": "ノルド南極領",
+    "category": "国",
+    "role": "land",
+    "note": "サンプル地図"
+  },
+  "#E07A5F": {
+    "name": "アルデリア王国",
+    "category": "国",
+    "role": "land",
+    "note": "サンプル地図"
+  },
+  "#E9C46A": {
+    "name": "ハルモニア",
+    "category": "国",
+    "role": "land",
+    "note": "サンプル地図"
+  },
+  "#F28482": {
+    "name": "フロスト島",
+    "category": "国",
+    "role": "land",
+    "note": "サンプル地図"
+  },
+  "#F2CC8F": {
+    "name": "ベルン連邦",
+    "category": "国",
+    "role": "land",
+    "note": "サンプル地図"
+  },
+  "#F4A261": {
+    "name": "フェンリス自由国",
+    "category": "国",
+    "role": "land",
+    "note": "サンプル地図"
+  },
+  "#FFB4A2": {
+    "name": "エルミナ諸島連合",
+    "category": "国",
+    "role": "land",
+    "note": "サンプル地図"
+  }
+}

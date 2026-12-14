@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>架空世界マップ 球面計測ツール</title>
+    <meta
+      name="description"
+      content="架空世界の地図（正距円筒図法のベタ塗り PNG）から、国・海・陸塊ごとの球面面積、海岸線・国境の長さ、領海・EEZ を計測し、正積方位図法や地球儀で表示できるブラウザ完結のツール。画像はサーバーへ送信されません。"
+    />
+    <meta name="theme-color" content="#0f172a" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+
+    <!-- OGP（og:url と og:image の絶対 URL は、ビルド時に VITE_SITE_URL があれば vite.config.ts が追加する） -->
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="ja_JP" />
+    <meta property="og:site_name" content="架空世界マップ 球面計測ツール" />
+    <meta property="og:title" content="架空世界マップ 球面計測ツール" />
+    <meta
+      property="og:description"
+      content="自作の世界地図 PNG をドロップするだけで、国ごとの球面面積・海岸線・領海/EEZ を計測。図法ビューで歪みなく確認できます。画像はブラウザ内のみで処理。"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+
+    <script>
+      // 保存済みのテーマを描画前に反映する（既定はライト）。テーマはどのマップ（プリセット）を開いていてもこのキーに保存される
+      try {
+        var saved = JSON.parse(localStorage.getItem('fictional-map-tool:v1') || 'null');
+        if (saved && saved.state && saved.state.settings && saved.state.settings.theme === 'dark') {
+          document.documentElement.dataset.theme = 'dark';
+        }
+      } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <noscript>このツールを使うには JavaScript を有効にしてください。</noscript>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

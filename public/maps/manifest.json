@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "maps": [
+    {
+      "id": "sample",
+      "title": "サンプル世界（架空）",
+      "description": "大陸・島・内陸湖（湖中島つき）・14 か国・未所属地・日付変更線をまたぐ大陸・南極大陸を含む 1024×512px のお試し用地図です。面積・海岸線・領海/EEZ・図法ビューをすぐに試せます。",
+      "author": "架空世界マップ 球面計測ツール",
+      "license": "CC0 1.0（パブリックドメイン）",
+      "planetRadiusKm": 6371.0088,
+      "mapUrl": "sample/sample-world.png",
+      "thumbnailUrl": "sample/sample-world.png",
+      "paletteUrl": "sample/palette.json",
+      "measurementsUrl": "sample/measurements.json",
+      "defaultView": { "mode": "2d" }
+    }
+  ]
+}

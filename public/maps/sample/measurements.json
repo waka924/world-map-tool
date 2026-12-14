@@ -1,0 +1,81 @@
+{
+  "type": "FeatureCollection",
+  "properties": {
+    "radiusKm": 6371.0088,
+    "interpolation": "great-circle"
+  },
+  "features": [
+    {
+      "type": "Feature",
+      "id": "sample-river",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -74,
+            47
+          ],
+          [
+            -69,
+            44.5
+          ],
+          [
+            -64,
+            42
+          ],
+          [
+            -60,
+            39.5
+          ],
+          [
+            -56,
+            37
+          ]
+        ]
+      },
+      "properties": {
+        "name": "ミラ川（大鏡湖へ注ぐ）",
+        "kind": "river",
+        "visible": true,
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "updatedAt": "2026-01-01T00:00:00.000Z"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "sample-route",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -12,
+            38
+          ],
+          [
+            10,
+            30
+          ],
+          [
+            40,
+            22
+          ],
+          [
+            70,
+            18
+          ],
+          [
+            88,
+            24
+          ]
+        ]
+      },
+      "properties": {
+        "name": "東方航路（ベルン → ハルモニア）",
+        "kind": "route",
+        "visible": true,
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "updatedAt": "2026-01-01T00:00:00.000Z"
+      }
+    }
+  ]
+}

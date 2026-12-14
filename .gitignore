@@ -1,0 +1,32 @@
+# 依存・ビルド成果物
+node_modules
+dist
+.vite
+*.tsbuildinfo
+*.local
+.env
+.env.*
+!.env.example
+
+# OS・エディタ
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea
+
+# ローカル検証用の地図・作業データ（公開しない）
+# 検証用の画像やデータはこれらのフォルダに置く
+local/
+local-maps/
+test-data/
+tmp/
+scratch/
+# public/ 直下に置いた検証用の画像・JSON（公開するマップは public/maps/<id>/ に置き、manifest.json に登録する）
+public/*.png
+public/*.jpg
+public/*.jpeg
+public/*.webp
+public/*.json
+# 公開用の OGP 画像（scripts/gen-sample-map.mjs で作る）は含める
+!public/og-image.png

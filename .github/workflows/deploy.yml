@@ -1,0 +1,66 @@
+# GitHub Pages への自動公開（main への push と手動実行）
+#
+# 使い方：リポジトリの Settings → Pages → Build and deployment の Source を「GitHub Actions」にする。
+# 公開 URL は https://<user>.github.io/<repo>/ になる（<user>.github.io リポジトリならルート）。
+# Cloudflare Pages などで公開する場合はこのワークフローは使われない（ビルドコマンド npm run build・出力先 dist）。
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# 同時に走るデプロイは 1 つだけ（新しい push が来ても実行中の公開は最後まで終わらせる）
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm test
+
+      - id: pages
+        uses: actions/configure-pages@v5
+
+      - name: Build
+        env:
+          # OGP（SNS のプレビュー）用の公開 URL
+          VITE_SITE_URL: ${{ steps.pages.outputs.base_url }}
+        run: |
+          REPO="${{ github.event.repository.name }}"
+          # <user>.github.io リポジトリはルート配信、それ以外は /<repo>/ のサブパス配信
+          if [[ "$REPO" == *.github.io ]]; then
+            VITE_BASE_PATH="/" npm run build
+          else
+            VITE_BASE_PATH="/${{ github.event.repository.name }}/" npm run build
+          fi
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
