@@ -11,7 +11,6 @@ import {
   bulkEnableLakes,
   computeMaritimeNow,
   copyMaritimeTable,
-  exportMaritimeLayer,
   exportMaritimeSettings,
   importMaritimeSettings,
   maritimeRows,
@@ -19,7 +18,9 @@ import {
 } from '../../store/maritimeActions';
 import { useMaritimeStore, type MaritimeResultState } from '../../store/maritimeStore';
 import { requestSelectColor } from '../../store/selectionActions';
-import { exportProjectionPng } from '../map/exporter';
+import { exportMapPng, exportMaritimePng } from '../map/exporter';
+import { OUTPUT_PROJECTION_NAMES } from '../../lib/geo/outputProjection';
+import { ExportProjectionPicker, useOutputProjection } from './ExportProjectionPicker';
 import { Section, Swatch } from './coastUi';
 import { Check, NumberField, SmallButton } from './ProjectionPanel';
 
@@ -555,11 +556,13 @@ function ExportSection() {
   const [s, set] = useSettings();
   const result = useMaritimeStore((st) => st.result);
   const target = useAppStore((st) => st.target)!;
-  const viewMode = useAppStore((st) => st.viewMode);
+  const out = useOutputProjection();
+  const name = OUTPUT_PROJECTION_NAMES[out];
   const ready = result?.status === 'ready' || !!result?.layerId;
   return (
     <Section title="書き出し・設定">
       <div className="space-y-1.5">
+        <ExportProjectionPicker name="maritime-export-proj" />
         <div className="flex flex-wrap items-center gap-1.5">
           <select
             value={s.layerTarget}
@@ -571,21 +574,27 @@ function ExportSection() {
             </option>
             <option value="grid">計算解像度（{result?.gridW ? `${result.gridW}×${result.gridH}` : '計算後に決まる'}）</option>
           </select>
-          <SmallButton onClick={() => void exportMaritimeLayer()} title="元の地図に重ねる用の透過 PNG（正距円筒）">
-            透過レイヤー PNG
+          <SmallButton
+            onClick={() => void exportMaritimePng()}
+            title={
+              out === 'equirect'
+                ? '元の地図に重ねる用の透過 PNG（正距円筒）'
+                : `いまの${name}の範囲を、選んだ大きさと同じ縮尺で描いた透過 PNG`
+            }
+          >
+            {name}で透過レイヤー PNG
           </SmallButton>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           <SmallButton
             onClick={() => {
               if (!s.visible) set({ visible: true });
-              void exportProjectionPng();
+              void exportMapPng();
             }}
-            title="図法・書き出しタブのサイズと背景で、今の図法ビューに領海・EEZ を合成して書き出します"
+            title="図法・書き出しタブのサイズと背景で、地図に領海・EEZ を合成して書き出します"
           >
-            図法ビューに合成して PNG
+            {name}で地図に合成して PNG
           </SmallButton>
-          {viewMode !== 'projection' && <span className="text-[10px] text-slate-500">（図法ビューの視点で描きます）</span>}
         </div>
         {!ready && <p className="text-[10px] text-slate-500">書き出すと、必要なら先に計算します。</p>}
         <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-800 pt-1.5">

@@ -1,3 +1,4 @@
+import type { ExportProjectionTarget } from '../lib/geo/outputProjection';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { ImageStats } from '../lib/analysis/colorStats';
@@ -130,6 +131,11 @@ export interface ExportOptions {
   /** 選択中の色を輪郭で示し、ほかを目立たなくして書き出す */
   emphasize: boolean;
   native: NativeCropOptions;
+  /**
+   * 書き出す図法：current = いまの表示（図法ビューならその図法、2D 地図なら正距円筒）/ equirect = 常に正距円筒。
+   * 保存しない（開くたびに current に戻す）。
+   */
+  projectionTarget: ExportProjectionTarget;
 }
 
 /** 水塊（ラベリング結果 1 件）。seedKey は名前・海／湖の切り替えを覚えておくためのキー */
@@ -302,6 +308,7 @@ const DEFAULT_EXPORT: ExportOptions = {
   includeOverlay: true,
   emphasize: false,
   mode: 'projection',
+  projectionTarget: 'current',
   native: {
     range: 'selection',
     margin: 32,
@@ -797,6 +804,7 @@ export const useAppStore = create<AppState>()(
           exportOptions: {
             ...DEFAULT_EXPORT,
             ...(p.exportOptions ?? {}),
+            projectionTarget: DEFAULT_EXPORT.projectionTarget,
             native: {
               ...DEFAULT_EXPORT.native,
               ...(p.exportOptions?.native ?? {}),

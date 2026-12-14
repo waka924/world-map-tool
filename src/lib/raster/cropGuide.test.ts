@@ -137,7 +137,7 @@ describe('切り出し範囲の決め方', () => {
   });
 
   it('ファイル名に座標を付ける', () => {
-    expect(cropFileName('world.png', { x: 12, y: 34, w: 56, h: 78 }, true)).toBe('world_x12_y34_56x78.png');
-    expect(cropFileName('world.png', { x: 12, y: 34, w: 56, h: 78 }, false)).toBe('world_crop.png');
+    expect(cropFileName('world.png', { x: 12, y: 34, w: 56, h: 78 }, true)).toBe('world_equirect_x12_y34_56x78.png');
+    expect(cropFileName('world.png', { x: 12, y: 34, w: 56, h: 78 }, false)).toBe('world_equirect_crop.png');
   });
 });

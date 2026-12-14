@@ -227,9 +227,9 @@ export function cropGuideJson(g: CropGuide, source?: string): Record<string, unk
   };
 }
 
-/** 書き出すファイル名（座標を付けるなら _x{x}_y{y}_{w}x{h}） */
+/** 書き出すファイル名（等倍切り出しは常に正距円筒なので _equirect。座標を付けるなら _x{x}_y{y}_{w}x{h}） */
 export function cropFileName(baseName: string, r: CropRect, withCoords: boolean): string {
-  const base = baseName.replace(/\.png$/i, '') || 'map';
+  const base = `${baseName.replace(/\.png$/i, '') || 'map'}_equirect`;
   return withCoords ? `${base}_x${r.x}_y${r.y}_${r.w}x${r.h}.png` : `${base}_crop.png`;
 }
 

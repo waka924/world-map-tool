@@ -10,7 +10,6 @@ import {
   lockedGrabDrag,
   maxFovDeg,
   MIN_FOV_DEG,
-  projectionFrame,
   projectionPixelZoom,
   rotateByScreenAngle,
   screenToLatLonProj,
@@ -22,27 +21,18 @@ import { handleDroppedFiles } from '../../store/actions';
 import { WelcomeScreen } from '../WelcomeScreen';
 import { useAppStore, useCursorStore } from '../../store/appStore';
 import { roleOfKey } from '../../store/boundaryActions';
-import {
-  highlightStyleOf,
-  mapHighlightKey,
-  notifySelectionLocked,
-  pickLandAt,
-  pickWaterAt,
-  requestSelectColor,
-  selectionMaskRef,
-  useSelectionMaskStore,
-} from '../../store/selectionActions';
+import { notifySelectionLocked, pickLandAt, pickWaterAt, requestSelectColor, useSelectionMaskStore } from '../../store/selectionActions';
 import { isSelectionLocked } from '../../lib/selection';
 import { SelectionChip } from './SelectionChip';
-import { ensureMaritimeOnGpu, maritimeOverlay, toggleMaritimeBodyAt } from '../../store/maritimeActions';
+import { ensureMaritimeOnGpu, toggleMaritimeBodyAt } from '../../store/maritimeActions';
 import { useLandStore } from '../../store/landStore';
 import { useMaritimeStore } from '../../store/maritimeStore';
 import { fitSelectionInProjection, showInProjection } from '../../store/projectionActions';
-import { buildBoundaryLayers } from './boundaryLayers';
 import { registerExportRenderer } from './exporter';
-import { MAP_THEMES, MapRenderer, type RenderLayer, type View } from './glRenderer';
+import { MAP_THEMES, MapRenderer, type View } from './glRenderer';
 import { OVERLAY_THEMES } from './overlayTheme';
-import { waterHiddenKeys } from './hiddenKeys';
+import { gpuView, overlayCommon, screenLook } from './renderSpec';
+import { equirectViewSpec, projectionViewSpec } from '../../lib/geo/outputProjection';
 import { ensureLayerUploaded, hasUploadFailed, isPinned, isUploading, registerLayerRenderer } from './layerUpload';
 import { pixelInWorker } from '../../workers/analysisClient';
 import { MeasureHud } from './MeasureHud';
@@ -129,11 +119,6 @@ export function MapCanvas() {
     let raf = 0;
     let hadWorld = false;
     const store = useAppStore;
-    if (renderer)
-      registerExportRenderer({
-        renderer,
-        screen: () => ({ w: size.w, h: size.h }),
-      });
     registerLayerRenderer(renderer);
     // コンテキストが復帰したら描き直す（タイルの載せ直しは layerUpload と syncTextures が行う）
     const onGlRestored = () => requestRender();
@@ -151,7 +136,8 @@ export function MapCanvas() {
     let commitTimer: ReturnType<typeof setTimeout> | null = null;
 
     const isProj = () => store.getState().viewMode === 'projection';
-    const pframe = (): ProjectionFrame => projectionFrame(shown, size.w, size.h);
+    // 画面の図法の枠は書き出しと同じ関数（出力 = 画面サイズ）で作る
+    const pframe = (): ProjectionFrame => projectionViewSpec(shown, { w: size.w, h: size.h }).frame;
 
     const commitProjection = () => {
       lastCommit = performance.now();
@@ -180,6 +166,33 @@ export function MapCanvas() {
       const o = s.overlays[0];
       return o ? { w: o.width, h: o.height } : null;
     };
+
+    /**
+     * 書き出しの直前に呼ぶ：アニメーション中なら行き先へ進め、ドラッグなどで間引いて書き戻している視点も確定させる。
+     * これで「画面に出ている図法・中心・回転・範囲」とストアの projection が必ず一致する。
+     */
+    const settleProjection = (): ProjectionState => {
+      if (anim) {
+        shown = anim.to;
+        anim = null;
+      }
+      if (commitTimer) {
+        clearTimeout(commitTimer);
+        commitTimer = null;
+      }
+      const p = store.getState().projection;
+      if (p.lat0 !== shown.lat0 || p.lon0 !== shown.lon0 || p.rot !== shown.rot || p.fov !== shown.fov) commitProjection();
+      localEdit = false;
+      requestRender();
+      return store.getState().projection;
+    };
+    if (renderer)
+      registerExportRenderer({
+        renderer,
+        screen: () => ({ w: size.w, h: size.h }),
+        settleProjection,
+        view2d: () => ({ ...view }),
+      });
 
     const updateZoomReadout = () => {
       if (isProj()) {
@@ -315,19 +328,15 @@ export function MapCanvas() {
       }
 
       syncTextures();
-      const layers: RenderLayer[] = [];
-      for (const o of s.overlays) if (o.visible && o.placement === 'below') layers.push({ id: o.id, opacity: o.opacity, isTarget: false });
-      if (s.target) layers.push({ id: s.target.id, opacity: 1, isTarget: true });
-      for (const o of s.overlays) if (o.visible && o.placement === 'above') layers.push({ id: o.id, opacity: o.opacity, isTarget: false });
-
       const proj = s.viewMode === 'projection';
-      const pf = proj ? pframe() : null;
-      // 選択中の対象は蛍光ペン風に静止表示する（点滅しない）。選択中（ロック中）は一覧のホバーで上書きしない。
-      // 水塊を選択中は、その水塊だけのマスクで塗る。ほかを目立たなくするのは設定したときだけ
-      const highlightKey = mapHighlightKey(s);
-      const selection = s.target ? selectionMaskRef(s) : null;
+      // 視点（書き出しと同じ関数。出力 = 画面サイズ）
+      const spec = proj ? projectionViewSpec(shown, { w: size.w, h: size.h }) : equirectViewSpec(view, { w: size.w, h: size.h });
+      const pf = spec.output === 'equirect' ? null : spec.frame;
+      // 見た目（書き出しと同じ組み立て）。選択中の対象は蛍光ペン風に静止表示する（点滅しない）。
+      // 選択中（ロック中）は一覧のホバーで上書きしない。水塊を選択中は、その水塊だけのマスクで塗る
+      const look = screenLook(s, proj);
+      const common = overlayCommon(s);
       const themeMode = s.settings.theme;
-      const dim = s.settings.dimOthers ? (themeMode === 'light' ? 'lighten' : 'darken') : 'none';
       const overlayTheme = OVERLAY_THEMES[themeMode];
       if (!proj && world) {
         const key = `${view.scale}|${view.ox}|${view.oy}|${size.w}|${size.h}`;
@@ -336,48 +345,34 @@ export function MapCanvas() {
           useCursorStore.getState().setView2d({ ...view, cssW: size.w, cssH: size.h });
         }
       }
-      const isolateKey = proj && s.projOptions.isolate && s.target ? s.selectedKey : null;
-      const boundaries = buildBoundaryLayers(s);
-      const areaPolygon = s.tab === 'coast' ? s.areaFilter : null;
       const cursor = s.mode === 'select' || hoverVertex !== null || gesture?.kind === 'vertex' ? null : cursorLatLon;
 
+      const g = gpuView(spec);
       renderer?.render({
         cssWidth: size.w,
         cssHeight: size.h,
         dpr: size.dpr,
-        view,
-        projection: pf,
+        view: g.view ?? view,
+        projection: g.projection,
         worldWidth: world?.w ?? 0,
         worldHeight: world?.h ?? 0,
-        layers,
-        highlightKey,
-        dim,
-        isolateKey,
-        hiddenKeys: waterHiddenKeys(s),
-        smooth: !s.settings.pixelated,
+        ...look,
         theme: MAP_THEMES[themeMode],
-        maritime: maritimeOverlay(themeMode),
-        highlightStyle: highlightStyleOf(s.settings),
-        selection,
       });
       if (pf && world) {
         drawProjectionOverlayCanvas(ovCanvas, {
+          ...common,
           frame: pf,
           w: size.w,
           h: size.h,
           dpr: size.dpr,
           showGrid: s.settings.showGrid,
-          gridStep: s.settings.gridStep,
           showScaleBar: s.projOptions.showScaleBar,
-          radiusKm: s.settings.radiusKm,
-          measurements: s.measurements,
           selectedMeasurementId: s.selectedMeasurementId,
           draft: s.mode === 'select' ? null : s.draft,
           draftColor: draftColor(),
           cursor,
           hoverVertex,
-          boundaries,
-          areaPolygon,
           theme: overlayTheme,
         });
       } else {
@@ -388,18 +383,14 @@ export function MapCanvas() {
           view,
           worldW: world?.w ?? 0,
           worldH: world?.h ?? 0,
+          ...common,
           showGrid: s.settings.showGrid,
-          gridStep: s.settings.gridStep,
-          measurements: s.measurements,
           selectedMeasurementId: s.selectedMeasurementId,
           draft: s.mode === 'select' ? null : s.draft,
           draftColor: draftColor(),
           // 頂点のホバー・ドラッグ中は「次の区間」のプレビュー線を出さない
           cursor,
           hoverVertex,
-          radiusKm: s.settings.radiusKm,
-          boundaries,
-          areaPolygon,
           theme: overlayTheme,
           cropRect: s.target ? useCursorStore.getState().cropPreview : null,
         });
@@ -790,7 +781,7 @@ export function MapCanvas() {
         const fov = Math.min(maxFovDeg(shown.kind), Math.max(MIN_FOV_DEG, shown.fov / factor));
         let next: ProjectionState = { ...shown, fov };
         if (anchor) {
-          const f = projectionFrame(next, size.w, size.h);
+          const f = projectionViewSpec(next, { w: size.w, h: size.h }).frame;
           next = store.getState().projOptions.lockBearing ? lockedGrabDrag(next, f, anchor, x, y) : grabDrag(next, f, anchor, x, y);
         }
         setShownLocal(next);

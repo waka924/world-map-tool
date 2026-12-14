@@ -168,7 +168,10 @@ export const MAP_THEMES: Record<'light' | 'dark', MapTheme> = {
 export interface ExportParams {
   width: number;
   height: number;
-  projection: ProjectionView;
+  /** 図法で描く（出力 px 基準の枠）。null なら view（正距円筒）で描く */
+  projection: ProjectionView | null;
+  /** 正距円筒で描くときの表示（出力 px 基準。画像 px → 出力 px） */
+  view?: View;
   layers: RenderLayer[];
   highlightKey: number | null;
   /** 選択色以外を目立たなくする */
@@ -1187,13 +1190,15 @@ export class MapRenderer {
   }
 
   /**
-   * 図法表示を任意サイズでオフスクリーン描画し、上から下への非プリマルチプライ RGBA を返す。
+   * 図法表示（または正距円筒の表示）を任意サイズでオフスクリーン描画し、上から下への非プリマルチプライ RGBA を返す。
+   * 画面の render と同じ drawPass・projPass（同じシェーダー・uniform）を通る。
    * GPU メモリを抑えるため、横長の帯ごとに描いて読み戻す。
    */
-  renderProjectionToPixels(p: ExportParams, worldWidth: number, worldHeight: number): Uint8Array<ArrayBuffer> {
+  renderToPixels(p: ExportParams, worldWidth: number, worldHeight: number): Uint8Array<ArrayBuffer> {
     if (this.lost) throw new Error('WebGL コンテキストが失われています。ページを再読み込みしてください。');
     const gl = this.gl;
     const { width, height } = p;
+    if (!p.projection && !p.view) throw new Error('書き出しの視点（図法または正距円筒の表示）がありません。');
     if (width < 1 || height < 1 || width > this.maxExportSize || height > this.maxExportSize) {
       throw new Error(`書き出しサイズは 1〜${this.maxExportSize}px の範囲で指定してください。`);
     }
@@ -1220,13 +1225,14 @@ export class MapRenderer {
         gl.viewport(0, 0, width, rows);
         gl.clearColor(bg[0], bg[1], bg[2], bg[3]);
         gl.clear(gl.COLOR_BUFFER_BIT);
+        const v = p.view ?? { scale: 1, ox: 0, oy: 0 };
         this.drawPass({
           w: width,
           h: rows,
-          scale: 1,
-          ox: 0,
-          oy: 0,
-          proj: this.projPass(p.projection, 1, y0),
+          scale: v.scale,
+          ox: v.ox,
+          oy: v.oy - y0,
+          proj: p.projection ? this.projPass(p.projection, 1, y0) : null,
           worldWidth,
           worldHeight,
           layers: p.layers,

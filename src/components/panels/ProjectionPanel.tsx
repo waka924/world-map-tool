@@ -5,9 +5,11 @@ import { maxFovDeg, MIN_FOV_DEG, PROJECTION_LABELS, type ProjectionKind, type Pr
 import { useAppStore, type ExportBackground } from '../../store/appStore';
 import { GridStepSelect } from '../GridStepSelect';
 import { NativeCropSection } from './NativeCropSection';
+import { NativeProjectionSection } from './NativeProjectionSection';
+import { ExportProjectionPicker, useOutputProjection } from './ExportProjectionPicker';
 import { setProjectionKind, showInProjection } from '../../store/projectionActions';
-import { exportProjectionPng, maxExportSize } from '../map/exporter';
-import { exportMaritimeLayer } from '../../store/maritimeActions';
+import { exportMapPng, exportMaritimePng, maxExportSize } from '../map/exporter';
+import { OUTPUT_PROJECTION_NAMES } from '../../lib/geo/outputProjection';
 import { useMaritimeStore } from '../../store/maritimeStore';
 
 const KINDS: ProjectionKind[] = ['laea', 'aeqd', 'ortho'];
@@ -181,6 +183,9 @@ function ExportSection() {
   const busy = useAppStore((s) => s.busy);
   const hasWorld = useAppStore((s) => s.target !== null || s.overlays.length > 0);
   const isolate = useAppStore((s) => s.projOptions.isolate && s.selectedKey !== null);
+  const viewMode = useAppStore((s) => s.viewMode);
+  const out = useOutputProjection();
+  const name = OUTPUT_PROJECTION_NAMES[out];
   const max = maxExportSize();
   const mb = (ex.width * ex.height * 4) / 1024 / 1024;
 
@@ -192,11 +197,12 @@ function ExportSection() {
 
   return (
     <Section title="PNG 書き出し">
+      <ExportProjectionPicker />
       <div className="flex rounded-md bg-slate-800 p-0.5" role="tablist" aria-label="書き出し方">
         {(
           [
-            ['projection', '図法ビューを描き直す'],
-            ['native', '元画像から等倍切り出し'],
+            ['projection', '指定サイズで描き直す'],
+            ['native', out === 'equirect' ? '元画像から等倍切り出し' : '原寸スケール'],
           ] as const
         ).map(([m, label]) => (
           <button
@@ -212,10 +218,20 @@ function ExportSection() {
         ))}
       </div>
       {ex.mode === 'native' ? (
-        <NativeCropSection />
+        out === 'equirect' ? (
+          <NativeCropSection />
+        ) : (
+          <NativeProjectionSection />
+        )
       ) : (
         <>
-          <p className="leading-relaxed text-slate-500">いまの図法ビュー（中心・回転・範囲）を、指定したサイズで描き直して書き出します。</p>
+          <p className="leading-relaxed text-slate-500">
+            {out !== 'equirect'
+              ? `いまの${name}（中心・回転・範囲）を、指定したサイズで描き直して書き出します。`
+              : viewMode === 'map' && ex.projectionTarget === 'current'
+                ? 'いまの 2D 地図（正距円筒）の表示範囲を、指定したサイズで描き直して書き出します。'
+                : '正距円筒の世界全体を、指定したサイズに収めて書き出します（2:1 以外は余白が付きます）。'}
+          </p>
           <div className="flex flex-wrap gap-1">
             {SIZE_PRESETS.filter((s) => s <= max).map((s) => (
               <SmallButton key={s} active={ex.width === s && ex.height === s} onClick={() => setSize(s, s)}>
@@ -278,10 +294,10 @@ function ExportSection() {
           <button
             type="button"
             disabled={!hasWorld || busy !== null}
-            onClick={() => void exportProjectionPng()}
+            onClick={() => void exportMapPng()}
             className="w-full rounded bg-emerald-700 px-2 py-1.5 font-medium text-white hover:bg-emerald-600 disabled:bg-slate-700 disabled:text-slate-400"
           >
-            PNG を書き出す（{ex.width.toLocaleString()}×{ex.height.toLocaleString()}）
+            {name}で PNG 書き出し（{ex.width.toLocaleString()}×{ex.height.toLocaleString()}）
           </button>
           <p className="text-slate-500">最大 {max.toLocaleString()}px（この GPU の上限）。大きいサイズはエンコードに時間がかかります。</p>
         </>
@@ -290,9 +306,10 @@ function ExportSection() {
   );
 }
 
-/** 領海・EEZ（計算済みのとき）：図法ビューへの合成と、正距円筒の透過レイヤー */
+/** 領海・EEZ（計算済みのとき）：地図への合成と、透過レイヤー（書き出す図法で描く） */
 function MaritimeExportRow() {
   const hasTarget = useAppStore((s) => s.target !== null);
+  const out = useOutputProjection();
   const visible = useMaritimeStore((s) => s.settings.visible);
   const computed = useMaritimeStore((s) => !!s.result?.layerId);
   const setSettings = useMaritimeStore((s) => s.setSettings);
@@ -306,10 +323,14 @@ function MaritimeExportRow() {
         hint={computed ? undefined : '領海・EEZ タブで計算すると合成できます。'}
       >
         <SmallButton
-          onClick={() => void exportMaritimeLayer()}
-          title="元の地図に重ねる用の透過 PNG（正距円筒）。領海・EEZ タブの表示設定で描きます"
+          onClick={() => void exportMaritimePng()}
+          title={
+            out === 'equirect'
+              ? '元の地図に重ねる用の透過 PNG（正距円筒・元画像と同じ大きさ）。領海・EEZ タブの表示設定で描きます'
+              : `いまの${OUTPUT_PROJECTION_NAMES[out]}の範囲を元画像と同じ縮尺で描いた透過 PNG。領海・EEZ タブの表示設定で描きます`
+          }
         >
-          透過レイヤー PNG
+          {OUTPUT_PROJECTION_NAMES[out]}で透過レイヤー PNG
         </SmallButton>
       </Check>
     </div>

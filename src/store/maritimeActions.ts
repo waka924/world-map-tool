@@ -8,6 +8,7 @@
  */
 
 import { ensureLayerUploaded, layerRenderer, pinLayer, unpinLayer } from '../components/map/layerUpload';
+import { exportFileName } from '../lib/geo/outputProjection';
 import type { MaritimeOverlay } from '../components/map/glRenderer';
 import { copyText, downloadText, pickFiles, timestamp } from '../lib/browser';
 import { keyToHex } from '../lib/color';
@@ -339,12 +340,18 @@ export function maritimeStyle(forTheme: 'light' | 'dark' = useAppStore.getState(
   };
 }
 
-/** 地図に重ねる設定（表示しないなら null） */
-export function maritimeOverlay(theme: 'light' | 'dark' = useAppStore.getState().settings.theme): MaritimeOverlay | null {
+/**
+ * 地図に重ねる設定（表示しないなら null）。
+ * force なら「地図に重ねる」の切り替えにかかわらず、計算済みの結果があれば返す（透過レイヤーの書き出し用）。
+ */
+export function maritimeOverlay(
+  theme: 'light' | 'dark' = useAppStore.getState().settings.theme,
+  opts: { force?: boolean } = {},
+): MaritimeOverlay | null {
   const app = useAppStore.getState();
   const ms = useMaritimeStore.getState();
   const r = ms.result;
-  if (!ms.settings.visible || !r || !r.layerId || !app.target || r.targetId !== app.target.id || !r.scale) return null;
+  if ((!ms.settings.visible && !opts.force) || !r || !r.layerId || !app.target || r.targetId !== app.target.id || !r.scale) return null;
   const st = maritimeStyle(theme);
   const c = st.medianColor;
   return {
@@ -437,16 +444,20 @@ function downloadPng(data: Uint8Array, filename: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
+/** 正距円筒（元画像そのままの図法）の透過レイヤーを書き出す */
 export async function exportMaritimeLayer(): Promise<void> {
   const app = useAppStore.getState();
   try {
     const r = await generateMaritimeLayerPng();
-    const base = (app.target?.name ?? 'map').replace(/\.png$/i, '');
-    downloadPng(r.png, `${base}_maritime_${r.width}x${r.height}.png`);
-    app.toast(
-      'success',
-      `透過レイヤーを書き出しました（${r.width}×${r.height}px、${r.kind === 'indexed' ? 'インデックスカラー' : 'RGBA'}）`,
-    );
+    const filename = exportFileName({
+      baseName: app.target?.name ?? 'map',
+      output: 'equirect',
+      variant: 'maritime',
+      width: r.width,
+      height: r.height,
+    });
+    downloadPng(r.png, filename);
+    app.toast('success', `正距円筒で透過レイヤー ${filename} を書き出しました（${r.kind === 'indexed' ? 'インデックスカラー' : 'RGBA'}）`);
   } catch (e) {
     app.toast('error', (e as Error).message);
   }
@@ -522,6 +533,17 @@ useAppStore.subscribe((s, prev) => {
     if (maritimeActive()) scheduleMaritime();
   }
 });
+
+/** 計算済みのグリッドが GPU に載っているか確かめ、なければ載せて待つ（図法での書き出し用） */
+export async function ensureMaritimeGpuReady(): Promise<boolean> {
+  const r = useMaritimeStore.getState().result;
+  const renderer = layerRenderer();
+  if (!r?.layerId || !r.gridW || !r.gridH || !renderer) return false;
+  if (renderer.isComplete(r.layerId)) return true;
+  pinLayer(r.layerId);
+  const up = await ensureLayerUploaded(r.layerId, { width: r.gridW, height: r.gridH, bits: 16, palette: Int32Array.of(-1) });
+  return !!up && renderer.isComplete(r.layerId);
+}
 
 /** 地図が（作り直されて）まだ載せていなければ、計算済みのグリッドを GPU に載せる */
 export function ensureMaritimeOnGpu(onDone: () => void): void {
