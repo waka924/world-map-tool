@@ -2,6 +2,17 @@
   "version": 1,
   "maps": [
     {
+      "id": "my-world",
+      "title": "ラテ亜空世界",
+      "description": "20000×10000px（2 億ピクセル）・134 色の架空世界地図です。国・地域ごとの球面面積、海岸線、領海・EEZ、図法ビューをそのまま試せます。高解像度のため PC のブラウザ推奨。",
+      "author": "waka924",
+      "license": "CC BY 4.0",
+      "planetRadiusKm": 6371.0088,
+      "mapUrl": "my-world/my-world.png",
+      "thumbnailUrl": "my-world/thumbnail.png",
+      "defaultView": { "mode": "2d" }
+    },
+    {
       "id": "sample",
       "title": "サンプル世界（架空）",
       "description": "大陸・島・内陸湖（湖中島つき）・14 か国・未所属地・日付変更線をまたぐ大陸・南極大陸を含む 1024×512px のお試し用地図です。面積・海岸線・領海/EEZ・図法ビューをすぐに試せます。",

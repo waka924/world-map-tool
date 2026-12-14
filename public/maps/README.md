@@ -11,6 +11,8 @@
    - 正距円筒図法（横:縦 = 2:1）、アンチエイリアスなしのベタ塗り PNG
    - 任意で `palette.json`（色ごとの名前・役割。アプリの「ファイル → palette.json を書き出す」で作れます）、
      `measurements.json`（計測。「measurements.json を書き出す」）、海域区分 PNG も置けます。
+   - 一覧カード用の縮小画像は `node scripts/make-thumbnail.mjs public/maps/<id>/<地図>.png public/maps/<id>/thumbnail.png 800`
+     で作れます（横 800px に面積平均で縮小）。
 2. `manifest.json` の `maps` に 1 件追加します（パスは manifest.json からの相対パス）。
 
 ```json
