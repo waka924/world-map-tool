@@ -39,6 +39,7 @@ import { MeasureHud } from './MeasureHud';
 import { AREA_COLOR, drawOverlay } from './overlayDraw';
 import { ProjectionCompass } from './ProjectionCompass';
 import { ProjectionHud } from './ProjectionHud';
+import { reprojPreviewParam, useReprojectStore } from '../../store/reprojectStore';
 import { drawProjectionOverlayCanvas } from './projectionOverlay';
 import { clampView, fitBox, fitScale, MAX_SCALE, screenToLatLon, screenToWorld, latLonToScreen } from './viewMath';
 
@@ -358,6 +359,7 @@ export function MapCanvas() {
         worldHeight: world?.h ?? 0,
         ...look,
         theme: MAP_THEMES[themeMode],
+        preview: reprojPreviewParam(),
       });
       if (pf && world) {
         drawProjectionOverlayCanvas(ovCanvas, {
@@ -408,6 +410,9 @@ export function MapCanvas() {
     });
     const unsubMask = useSelectionMaskStore.subscribe((s, prev) => {
       if (s.mask !== prev.mask) requestRender();
+    });
+    const unsubReproj = useReprojectStore.subscribe((s, prev) => {
+      if (s.preview !== prev.preview || s.settings.previewOpacity !== prev.settings.previewOpacity) requestRender();
     });
     const unsubMaritime = useMaritimeStore.subscribe((s, prev) => {
       if (s.result?.layerId !== prev.result?.layerId) syncTextures();
@@ -889,6 +894,7 @@ export function MapCanvas() {
       unsubCursor();
       unsubMask();
       unsubMaritime();
+      unsubReproj();
       ro.disconnect();
       cancelAnimationFrame(raf);
       if (commitTimer) clearTimeout(commitTimer);

@@ -3,6 +3,8 @@ import type { LatLon } from '../lib/geo/coords';
 import type { MaritimeParams } from '../lib/maritime/compute';
 import type { MaritimeStyle } from '../lib/maritime/layerImage';
 import type { ColorRole } from '../lib/model';
+import type { ProjectionExportMeta } from '../lib/geo/projectionMeta';
+import type { ReprojectOptions } from '../lib/raster/reproject';
 import type {
   ColorBoundsResult,
   CropLayerResult,
@@ -19,6 +21,9 @@ import type {
   MaritimeLayerResult,
   PixelResult,
   ProgressStage,
+  ReprojLoadResult,
+  ReprojRunMode,
+  ReprojRunResult,
   RegionsResult,
   TileResult,
   LandResult,
@@ -198,6 +203,30 @@ export function clearRegionMap(): Promise<void> {
 
 export function encodePngInWorker(rgba: Uint8Array<ArrayBuffer>, width: number, height: number): Promise<EncodePngResult> {
   return call<EncodePngResult>({ type: 'encodePng', rgba, width, height }, [rgba.buffer]);
+}
+
+/** 逆投影：外部ソフトで描き込んだ図法画像を Worker に読み込ませる（バイト列はメインスレッドで読まない） */
+export function loadEditedInWorker(file: Blob, onProgress?: ProgressHandler): Promise<ReprojLoadResult> {
+  return call<ReprojLoadResult>({ type: 'reprojLoad', file }, [], onProgress);
+}
+
+export function dropEditedInWorker(): Promise<void> {
+  return call<void>({ type: 'reprojDrop' });
+}
+
+/** 逆投影：保持している図法画像を正距円筒へ戻す */
+export function reprojectInWorker(
+  req: {
+    meta: ProjectionExportMeta;
+    outW: number;
+    outH: number;
+    options: ReprojectOptions;
+    mode: ReprojRunMode;
+    baseLayerId?: string | null;
+  },
+  onProgress?: ProgressHandler,
+): Promise<ReprojRunResult> {
+  return call<ReprojRunResult>({ type: 'reprojRun', ...req }, [], onProgress);
 }
 
 export function colorBoundsInWorker(imageId: string, key: number): Promise<ColorBoundsResult> {

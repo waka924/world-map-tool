@@ -11,6 +11,8 @@ import { setProjectionKind, showInProjection } from '../../store/projectionActio
 import { exportMapPng, exportMaritimePng, maxExportSize } from '../map/exporter';
 import { OUTPUT_PROJECTION_NAMES } from '../../lib/geo/outputProjection';
 import { useMaritimeStore } from '../../store/maritimeStore';
+import { useReprojectStore } from '../../store/reprojectStore';
+import { ReprojectPanel } from './ReprojectPanel';
 
 const KINDS: ProjectionKind[] = ['laea', 'aeqd', 'ortho'];
 
@@ -39,9 +41,33 @@ export function ProjectionPanel() {
 
   const set = (patch: Partial<ProjectionState>) => setProjection(patch);
   const maxFov = maxFovDeg(projection.kind);
+  const panel = useReprojectStore((s) => s.panel);
+  const setPanel = useReprojectStore((s) => s.setPanel);
+
+  const subTabs = (
+    <div className="border-b border-slate-800 px-3 pt-3 pb-2">
+      <div className="grid grid-cols-2 gap-1 rounded-md bg-slate-800 p-0.5" role="tablist" aria-label="図法・出力">
+        <ToggleButton active={panel === 'view'} onClick={() => setPanel('view')}>
+          図法ビュー・書き出し
+        </ToggleButton>
+        <ToggleButton active={panel === 'reproject'} onClick={() => setPanel('reproject')}>
+          図法から戻す（逆投影）
+        </ToggleButton>
+      </div>
+    </div>
+  );
+
+  if (panel === 'reproject')
+    return (
+      <div className="h-full overflow-y-auto text-xs text-slate-300">
+        {subTabs}
+        <ReprojectPanel />
+      </div>
+    );
 
   return (
     <div className="h-full overflow-y-auto text-xs text-slate-300">
+      {subTabs}
       <Section title="表示">
         <div className="grid grid-cols-2 gap-1 rounded-md bg-slate-800 p-0.5">
           <ToggleButton active={viewMode === 'map'} onClick={() => setViewMode('map')}>
@@ -198,6 +224,14 @@ function ExportSection() {
   return (
     <Section title="PNG 書き出し">
       <ExportProjectionPicker />
+      {out !== 'equirect' && (
+        <Check
+          label="逆投影用の .proj.json も一緒に保存する"
+          checked={ex.saveProjMeta}
+          onChange={(v) => update({ saveProjMeta: v })}
+          hint="図法での書き出しは毎回、中心・回転・範囲を履歴に残します（「図法から戻す（逆投影）」で使います）。"
+        />
+      )}
       <div className="flex rounded-md bg-slate-800 p-0.5" role="tablist" aria-label="書き出し方">
         {(
           [

@@ -15,7 +15,9 @@ import { buildMaritimeLayer, type MaritimeGrid } from '../lib/maritime/layerImag
 import { landAt, labelLandMasses, landStatsCopy, landStatsTransfer, type LandLabels } from '../lib/land/landLabels';
 import { pixelRowAreaTable } from '../lib/geo/area';
 import type { ColorRole } from '../lib/model';
-import { decodePngPixels } from '../lib/png/decode';
+import { decodePngPixels, decodePngToRgba } from '../lib/png/decode';
+import { PngStreamEncoder } from '../lib/png/pngStream';
+import { baseMapRow, compositeOver, createReprojector, reprojectedBounds, type RgbaImage } from '../lib/raster/reproject';
 import { indexImage, LON_WORDS, lonIntervals, statsFromIndexed, type IndexArray, type IndexBits } from '../lib/raster/indexer';
 import { runEnd, type ColorRuns } from '../lib/raster/runs';
 import { circularCover, colorBoundsFromRuns, type CropRect } from '../lib/raster/cropGuide';
@@ -38,6 +40,8 @@ import type {
   MaritimeLayerResult,
   PixelResult,
   ProgressStage,
+  ReprojLoadResult,
+  ReprojRunResult,
   RegionColor,
   RegionsResult,
   TileResult,
@@ -683,6 +687,32 @@ async function handle(req: AnalysisRequest): Promise<void> {
       reply(result, transfer);
       break;
     }
+    case 'reprojLoad': {
+      edited = null;
+      ctx.postMessage({ id, type: 'progress', stage: 'decode', ratio: null });
+      const img = decodePngToRgba(await req.file.arrayBuffer());
+      let transparentPixels = 0;
+      let partialPixels = 0;
+      const d = img.rgba;
+      for (let i = 3; i < d.length; i += 4) {
+        if (d[i] === 0) transparentPixels++;
+        else if (d[i] < 255) partialPixels++;
+      }
+      edited = { width: img.width, height: img.height, data: img.rgba };
+      const result: ReprojLoadResult = { width: img.width, height: img.height, info: img.info, transparentPixels, partialPixels };
+      reply(result);
+      break;
+    }
+    case 'reprojDrop': {
+      edited = null;
+      reply(null);
+      break;
+    }
+    case 'reprojRun': {
+      const { result, transfer } = await reprojRun(req);
+      reply(result, transfer);
+      break;
+    }
     case 'encodePng': {
       const png = encode({
         width: req.width,
@@ -735,6 +765,72 @@ function colorBoundsFromIndex(l: LayerState | undefined, cid: number, y0: number
   const c = circularCover(occ);
   if (!c || yMax < yMin) return null;
   return { x: c.x, y: yMin, w: c.w, h: yMax - yMin + 1 };
+}
+
+/** 逆投影で戻す元の図法画像（外部ソフトで描き込んだもの。RGBA 8bit） */
+let edited: RgbaImage | null = null;
+
+/** 1 帯の大きさ（RGBA で約 16 MB） */
+const REPROJ_BAND_BYTES = 16 * 1024 * 1024;
+
+async function reprojRun(
+  req: Extract<AnalysisRequest, { type: 'reprojRun' }>,
+): Promise<{ result: ReprojRunResult; transfer: Transferable[] }> {
+  const src = edited;
+  if (!src) throw new Error('編集済みの図法画像が Worker にありません。PNG を読み込み直してください。');
+  const t0 = now();
+  const { outW, outH, mode, id } = req;
+  if (!(outW >= 1 && outH >= 1 && outW <= 65535 && outH <= 65535)) throw new Error('出力サイズが不正です。');
+  const progress = (stage: ProgressStage, ratio: number) => ctx.postMessage({ id, type: 'progress', stage, ratio });
+  const rep = createReprojector(req.meta, src, outW, outH, req.options);
+
+  if (mode === 'preview') {
+    const data = new Uint8ClampedArray(outW * outH * 4);
+    let drawn = 0;
+    for (let y = 0; y < outH; y++) drawn += rep.row(y, 0, outW, data, y * outW * 4);
+    const bitmap = await createImageBitmap(new ImageData(data, outW, outH), { premultiplyAlpha: 'premultiply' });
+    const result: ReprojRunResult = { mode, outW, outH, rect: { x: 0, y: 0, w: outW, h: outH }, drawn, ms: now() - t0, bitmap };
+    return { result, transfer: [bitmap] };
+  }
+
+  const every = Math.max(1, Math.floor(outH / 200));
+  let rect = { x: 0, y: 0, w: outW, h: outH };
+  if (mode === 'patch') {
+    const r = reprojectedBounds(rep, (y) => {
+      if (y % every === 0) progress('reprojectScan', y / outH);
+    });
+    if (!r) throw new Error('戻しても描かれる画素がありません。復元用メタデータと画像の組み合わせを確かめてください。');
+    rect = r;
+  }
+  const base = mode === 'composite' ? layers.get(req.baseLayerId ?? '') : undefined;
+  if (mode === 'composite' && !base) throw new Error('合成するベースマップ（計測対象レイヤー）が Worker にありません。');
+
+  // 帯ごとに描いて圧縮する（全体の RGBA は持たない）
+  const enc = new PngStreamEncoder(rect.w, rect.h);
+  const bandRows = Math.max(1, Math.min(rect.h, Math.floor(REPROJ_BAND_BYTES / (rect.w * 4))));
+  const top = base ? new Uint8Array(outW * 4) : null;
+  let drawn = 0;
+  for (let y0 = 0; y0 < rect.h; y0 += bandRows) {
+    const rows = Math.min(bandRows, rect.h - y0);
+    const band = new Uint8Array(rect.w * rows * 4);
+    for (let r = 0; r < rows; r++) {
+      const y = rect.y + y0 + r;
+      const off = r * rect.w * 4;
+      if (base && top) {
+        const row = band.subarray(off, off + outW * 4);
+        baseMapRow(base, outW, outH, y, row);
+        drawn += rep.row(y, 0, outW, top, 0);
+        compositeOver(row, top, outW);
+      } else {
+        drawn += rep.row(y, rect.x, rect.w, band, off);
+      }
+    }
+    await enc.addRows(band, rows);
+    progress('reproject', (y0 + rows) / rect.h);
+  }
+  const png = await enc.finish();
+  const result: ReprojRunResult = { mode, outW, outH, rect, drawn, ms: now() - t0, png };
+  return { result, transfer: [png.buffer] };
 }
 
 function cropLayer(req: Extract<AnalysisRequest, { type: 'cropLayer' }>): { result: CropLayerResult; transfer: Transferable[] } {

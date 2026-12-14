@@ -96,6 +96,8 @@ export interface RenderParams {
   highlightStyle?: HighlightStyle;
   /** 水塊を選択中なら、そのマスク（highlightKey の代わりにこれでハイライトする） */
   selection?: SelectionMaskRef | null;
+  /** 逆投影の一時プレビュー（setPreviewImage で載せた正距円筒の RGBA）を重ねる不透明度。null なら重ねない */
+  preview?: { opacity: number } | null;
 }
 
 export type DimMode = 'none' | 'darken' | 'lighten';
@@ -255,6 +257,8 @@ uniform int uSelMode;       // 0: 色（LUT のフラグ）, 1: 水塊のマス�
 uniform ivec4 uSelBox;      // 外接矩形 x0, y0, w, h（px、x は巡回）
 uniform ivec2 uSelTileSize;
 uniform int uSelTilesX;
+// 逆投影の一時プレビュー（正距円筒の RGBA、プリマルチプライ）
+uniform sampler2D uRgba;
 out vec4 outColor;
 
 const float PI = 3.141592653589793;
@@ -496,6 +500,14 @@ void main() {
     }
   }
 
+  if (uKind == 2) {
+    // 逆投影のプレビュー：プリマルチプライの RGBA を線形補間して、割り戻して重ねる
+    vec4 s = texture(uRgba, vec2(texel.x / uImgSize.x, texel.y / uImgSize.y));
+    if (s.a <= 0.0) discard;
+    outColor = vec4(s.rgb / s.a, s.a * uOpacity);
+    return;
+  }
+
   if (uIsolateOn == 1 && (flagsAt(texel) & F_ISOLATE) == 0u) discard;
 
   // 1 画面ピクセルあたりのテクセル数
@@ -583,6 +595,7 @@ const UNIFORM_NAMES = [
   'uSelBox',
   'uSelTileSize',
   'uSelTilesX',
+  'uRgba',
 ] as const;
 
 type Uniforms = Record<(typeof UNIFORM_NAMES)[number], WebGLUniformLocation | null>;
@@ -652,6 +665,7 @@ interface PassParams {
   maritime: MaritimeOverlay | null;
   hl: HighlightStyle;
   selection: SelectionMaskRef | null;
+  preview?: { opacity: number } | null;
 }
 
 export class MapRenderer {
@@ -668,6 +682,9 @@ export class MapRenderer {
   private dummyLut!: WebGLTexture;
   private readBuf = new Uint32Array(4);
   private lost = false;
+  /** 逆投影の一時プレビュー（正距円筒の RGBA テクスチャ） */
+  private previewTex: WebGLTexture | null = null;
+  private previewSize = { w: 0, h: 0 };
   readonly maxTextureSize: number;
   readonly maxArrayLayers: number;
   /** 書き出しできる最大辺（px） */
@@ -711,6 +728,7 @@ export class MapRenderer {
     }
     this.layers.clear();
     this.readFbo = null;
+    this.previewTex = null;
   };
 
   private onRestoredEvent = () => {
@@ -1054,6 +1072,7 @@ export class MapRenderer {
     gl.uniform1i(u.uChecker, p.checker ? 1 : 0);
     gl.uniform1i(u.uMar, 2);
     gl.uniform1i(u.uSel, 3);
+    gl.uniform1i(u.uRgba, 4);
     const mar = p.maritime;
     const marEntry = mar ? this.layers.get(mar.layerId) : undefined;
     const sel = p.selection && p.selection.w > 0 && p.selection.h > 0 ? p.selection : null;
@@ -1146,6 +1165,24 @@ export class MapRenderer {
       // 参照オーバーレイは世界サイズに引き伸ばして重ねる（シェーダーで画像 px に換算）
       drawWorld();
     }
+    // 逆投影の一時プレビュー（いちばん上に重ねる）
+    if (p.preview && p.preview.opacity > 0 && this.previewTex) {
+      gl.uniform1i(u.uKind, 2);
+      gl.activeTexture(gl.TEXTURE4);
+      gl.bindTexture(gl.TEXTURE_2D, this.previewTex);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.uniform2i(u.uImgSizeI, this.previewSize.w, this.previewSize.h);
+      gl.uniform2f(u.uImgSize, this.previewSize.w, this.previewSize.h);
+      gl.uniform1f(u.uOpacity, Math.min(1, p.preview.opacity));
+      gl.uniform1i(u.uHighlightOn, 0);
+      gl.uniform1i(u.uSelMode, 0);
+      gl.uniform1i(u.uIsolateOn, 0);
+      gl.uniform1i(u.uMarOn, 0);
+      drawWorld();
+      gl.activeTexture(gl.TEXTURE4);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      gl.activeTexture(gl.TEXTURE0);
+    }
     this.bindDummies();
     gl.bindVertexArray(null);
   }
@@ -1186,6 +1223,7 @@ export class MapRenderer {
       maritime: p.maritime ?? null,
       hl: p.highlightStyle ?? DEFAULT_HIGHLIGHT_STYLE,
       selection: p.selection ?? null,
+      preview: p.preview ?? null,
     });
   }
 
@@ -1283,7 +1321,34 @@ export class MapRenderer {
     return out;
   }
 
+  /**
+   * 逆投影の一時プレビュー（正距円筒・プリマルチプライの ImageBitmap）を載せる。null で外す。
+   * 画素は Worker で作った ImageBitmap のまま GPU に渡す（UI スレッドで RGBA 配列を持たない）。
+   */
+  setPreviewImage(img: ImageBitmap | null): void {
+    const gl = this.gl;
+    if (this.previewTex) gl.deleteTexture(this.previewTex);
+    this.previewTex = null;
+    if (!img || this.lost) return;
+    const tex = gl.createTexture();
+    if (!tex) return;
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    // ImageBitmap は作ったときの premultiplyAlpha の指定のまま載る（プリマルチプライ済み）
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.activeTexture(gl.TEXTURE0);
+    this.previewTex = tex;
+    this.previewSize = { w: img.width, h: img.height };
+  }
+
   dispose(): void {
+    this.setPreviewImage(null);
     for (const id of [...this.layers.keys()]) this.remove(id);
     if (this.readFbo) this.gl.deleteFramebuffer(this.readFbo);
     this.readFbo = null;

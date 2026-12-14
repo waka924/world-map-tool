@@ -136,6 +136,8 @@ export interface ExportOptions {
    * 保存しない（開くたびに current に戻す）。
    */
   projectionTarget: ExportProjectionTarget;
+  /** 図法で書き出すとき、逆投影用の復元メタデータ（.proj.json）も一緒にダウンロードする */
+  saveProjMeta: boolean;
 }
 
 /** 水塊（ラベリング結果 1 件）。seedKey は名前・海／湖の切り替えを覚えておくためのキー */
@@ -309,6 +311,7 @@ const DEFAULT_EXPORT: ExportOptions = {
   emphasize: false,
   mode: 'projection',
   projectionTarget: 'current',
+  saveProjMeta: false,
   native: {
     range: 'selection',
     margin: 32,

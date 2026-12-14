@@ -9,6 +9,9 @@ import type { LatLon } from '../lib/geo/coords';
 import type { ColorRole } from '../lib/model';
 import type { PngSourceInfo } from '../lib/png/decode';
 import type { IndexArray, IndexBits } from '../lib/raster/indexer';
+import type { ProjectionExportMeta } from '../lib/geo/projectionMeta';
+import type { ReprojectOptions } from '../lib/raster/reproject';
+import type { CropRect } from '../lib/raster/cropGuide';
 
 /**
  * 常駐 Worker への要求。
@@ -133,6 +136,24 @@ export type AnalysisRequest =
     }
   /** 透過レイヤー PNG（正距円筒）を作る */
   | { id: number; type: 'maritimeLayer'; version: number; style: MaritimeStyle; target: 'native' | 'grid' }
+  /** 逆投影：外部ソフトで描き込んだ図法画像を Worker でデコードして保持する（1 枚だけ。file は Blob ハンドル） */
+  | { id: number; type: 'reprojLoad'; file: Blob }
+  | { id: number; type: 'reprojDrop' }
+  /**
+   * 逆投影：保持している図法画像を outW × outH の正距円筒へ戻す。
+   * preview は ImageBitmap（プリマルチプライ）、それ以外は帯ごとに圧縮した PNG を返す。
+   * patch = 描かれる範囲だけ / full = 全体の透過レイヤー / composite = ベースマップ（baseLayerId）に重ねる
+   */
+  | {
+      id: number;
+      type: 'reprojRun';
+      meta: ProjectionExportMeta;
+      outW: number;
+      outH: number;
+      options: ReprojectOptions;
+      mode: ReprojRunMode;
+      baseLayerId?: string | null;
+    }
   /** 保持している結果を捨てる */
   | { id: number; type: 'maritimeDrop' }
   /** 水塊 1 つのビットマスク（選択ハイライト用）を作って保持する（GPU へは tile で layerId のタイルを取りに来る） */
@@ -244,6 +265,31 @@ export interface EncodePngResult {
   png: Uint8Array<ArrayBuffer>;
 }
 
+export type ReprojRunMode = 'preview' | 'patch' | 'full' | 'composite';
+
+export interface ReprojLoadResult {
+  width: number;
+  height: number;
+  info: PngSourceInfo;
+  /** 完全透明・半透明の画素数 */
+  transparentPixels: number;
+  partialPixels: number;
+}
+
+export interface ReprojRunResult {
+  mode: ReprojRunMode;
+  /** 正距円筒の全体の大きさ */
+  outW: number;
+  outH: number;
+  /** 書き出した範囲（出力 px。経度方向は x + w > outW で回り込む）。preview は全体 */
+  rect: CropRect;
+  /** 描かれた画素（α > 0）の数 */
+  drawn: number;
+  ms: number;
+  png?: Uint8Array<ArrayBuffer>;
+  bitmap?: ImageBitmap;
+}
+
 export interface ColorBoundsResult {
   rect: { x: number; y: number; w: number; h: number } | null;
 }
@@ -307,7 +353,9 @@ export type ProgressStage =
   | 'maritimeSeeds'
   | 'maritimeZones'
   | 'maritimeArea'
-  | 'maritimeLayer';
+  | 'maritimeLayer'
+  | 'reprojectScan'
+  | 'reproject';
 
 export type AnalysisResponse =
   | { id: number; type: 'progress'; stage: ProgressStage; ratio: number | null }

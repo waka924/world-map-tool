@@ -184,7 +184,7 @@ export function NativeCropSection() {
   );
 }
 
-function GuidePanel({ g, onCopyText, onCopyJson }: { g: CropGuide; onCopyText: () => void; onCopyJson: () => void }) {
+export function GuidePanel({ g, onCopyText, onCopyJson }: { g: CropGuide; onCopyText: () => void; onCopyJson: () => void }) {
   const a = g.aspect;
   return (
     <div className="space-y-1.5 rounded border border-slate-700 bg-slate-950/60 p-2" data-testid="crop-guide">

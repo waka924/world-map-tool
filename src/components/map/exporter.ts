@@ -29,7 +29,9 @@ import {
   type ProjectionViewSpec,
   type ViewSpec,
 } from '../../lib/geo/outputProjection';
+import { buildProjectionExportMeta, metaSidecarName, type ProjectionExportMeta } from '../../lib/geo/projectionMeta';
 import { useAppStore, type AppState, type ExportBackground, type ThemeMode } from '../../store/appStore';
+import { useProjExportHistory } from '../../store/projectionExportHistory';
 import { computeMaritimeNow, ensureMaritimeGpuReady, exportMaritimeLayer, maritimeOverlay } from '../../store/maritimeActions';
 import { useMaritimeStore } from '../../store/maritimeStore';
 import { encodePngInWorker } from '../../workers/analysisClient';
@@ -179,7 +181,10 @@ export async function exportMapPng(): Promise<void> {
       stamp: timestamp(),
     });
     downloadBlob(png, filename);
-    useAppStore.getState().toast('success', `${name}で ${filename} を書き出しました（${(png.byteLength / 1024 / 1024).toFixed(1)} MB）`);
+    const note = spec.output !== 'equirect' ? recordProjectionExport(st, spec, proj, filename, 'highres') : '';
+    useAppStore
+      .getState()
+      .toast('success', `${name}で ${filename} を書き出しました（${(png.byteLength / 1024 / 1024).toFixed(1)} MB）${note}`);
   } catch (e) {
     useAppStore.getState().toast('error', `書き出しに失敗しました: ${(e as Error).message}`);
   } finally {
@@ -279,9 +284,10 @@ export async function exportNativeProjectionPng(): Promise<void> {
       stamp: timestamp(),
     });
     downloadBlob(png, filename);
+    const note = recordProjectionExport(st, spec, proj, filename, 'native');
     useAppStore
       .getState()
-      .toast('success', `${name}で原寸の ${filename} を書き出しました（${(png.byteLength / 1024 / 1024).toFixed(1)} MB）`);
+      .toast('success', `${name}で原寸の ${filename} を書き出しました（${(png.byteLength / 1024 / 1024).toFixed(1)} MB）${note}`);
   } catch (e) {
     useAppStore.getState().toast('error', `書き出しに失敗しました: ${(e as Error).message}`);
   } finally {
@@ -350,12 +356,65 @@ export async function exportMaritimePng(): Promise<void> {
     const { png } = await encodePngInWorker(rgba, spec.width, spec.height);
     const filename = exportFileName({ baseName: baseName(st), output: out, variant: 'maritime', width: spec.width, height: spec.height });
     downloadBlob(png, filename);
-    useAppStore.getState().toast('success', `${name}で透過レイヤー ${filename} を書き出しました`);
+    const note = recordProjectionExport(st, spec, proj, filename, 'maritime');
+    useAppStore.getState().toast('success', `${name}で透過レイヤー ${filename} を書き出しました${note}`);
   } catch (e) {
     useAppStore.getState().toast('error', (e as Error).message);
   } finally {
     useAppStore.getState().setBusy(null);
   }
+}
+
+// ---------------------------------------------------------------------------
+// 復元用メタデータ（逆投影で正距円筒へ戻すため）
+// ---------------------------------------------------------------------------
+
+function metaOf(
+  st: AppState,
+  spec: ProjectionViewSpec,
+  proj: ProjectionState,
+  filename?: string,
+  kind?: ProjectionExportMeta['exportKind'],
+) {
+  const world = worldOf(st)!;
+  return buildProjectionExportMeta({
+    state: proj,
+    frame: spec.frame,
+    width: spec.width,
+    height: spec.height,
+    sourceWidth: world.width,
+    sourceHeight: world.height,
+    fileName: filename,
+    sourceName: world.name,
+    exportKind: kind,
+  });
+}
+
+/** 図法で書き出したあと：復元用メタデータを履歴に残し、指定があれば .proj.json もダウンロードする。トーストに足す文を返す */
+function recordProjectionExport(
+  st: AppState,
+  spec: ProjectionViewSpec,
+  proj: ProjectionState,
+  filename: string,
+  kind: ProjectionExportMeta['exportKind'],
+): string {
+  const meta = metaOf(st, spec, proj, filename, kind);
+  useProjExportHistory.getState().add(meta);
+  if (!st.exportOptions.saveProjMeta) return '。逆投影用の情報を履歴に保存しました';
+  const json = new TextEncoder().encode(JSON.stringify(meta, null, 2));
+  // 2 つ続けてのダウンロードをブラウザに止められにくいよう、少し間をあける
+  setTimeout(() => downloadBlob(json, metaSidecarName(filename), 'application/json'), 400);
+  return `。逆投影用の ${metaSidecarName(filename)} も保存します`;
+}
+
+/** いまの図法ビュー・書き出しサイズで「指定サイズで描き直す」を実行したときの復元用メタデータ（手動入力の下書き用） */
+export function currentProjectionExportMeta(): ProjectionExportMeta | null {
+  if (!registered) return null;
+  const st0 = useAppStore.getState();
+  if (st0.viewMode !== 'projection' || !worldOf(st0)) return null;
+  const { st, proj } = settle();
+  const spec = projectionViewSpec(proj, { w: st.exportOptions.width, h: st.exportOptions.height }, registered.screen());
+  return metaOf(st, spec, proj);
 }
 
 // ---------------------------------------------------------------------------
