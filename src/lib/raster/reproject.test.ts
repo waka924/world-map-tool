@@ -327,10 +327,12 @@ describe('透過 PNG のバイリニア補間', () => {
     const hard = reprojectAll(meta, img, W, H, { interp: 'nearest', featherPx: 0, maxAngleDeg: 180 });
     const soft = reprojectAll(meta, img, W, H, { interp: 'nearest', featherPx: 12, maxAngleDeg: 180 });
     let lowered = 0;
+    let raised = 0;
     for (let i = 0; i < W * H * 4; i += 4) {
-      expect(soft[i + 3]).toBeLessThanOrEqual(hard[i + 3]);
+      if (soft[i + 3] > hard[i + 3]) raised++;
       if (soft[i + 3] < hard[i + 3]) lowered++;
     }
+    expect(raised).toBe(0);
     expect(lowered).toBeGreaterThan(0);
     // 中心（0°, 0°）は縁から遠いので不透明のまま
     const o = (Math.floor(H / 2) * W + Math.floor(W / 2)) * 4;
