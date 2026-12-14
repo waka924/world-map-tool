@@ -1,4 +1,4 @@
-import type { PresetEntry } from '../lib/preset/manifest';
+import { listedPresets, type PresetEntry } from '../lib/preset/manifest';
 import { resolvePresetAsset } from '../lib/preset/presetUrl';
 import { pickImage } from '../store/actions';
 import { openPreset } from '../store/presetActions';
@@ -8,12 +8,27 @@ import { useUiStore } from '../store/uiStore';
 /**
  * 初期画面（地図を読み込む前）。
  * (1) 自分の地図を測る：ドロップ領域・形式の案内・プライバシーの説明
- * (2) 登録済みマップを開く：public/maps/manifest.json のプリセット一覧（1 クリックで開く）
+ * (2) 登録済みマップを開く：public/maps/manifest.json で "listed": true のプリセットだけを一覧（1 クリックで開く）。
+ *     一覧に出すものがなければ (2) ごと出さない（共有リンク専用のマップは ?map=<id> からだけ開ける）。
  * ファイルのドロップは親（MapCanvas）が受け取る。
  */
 export function WelcomeScreen() {
   const booting = usePresetStore((s) => s.booting);
   const setHelpOpen = useUiStore((s) => s.setHelpOpen);
+  const status = usePresetStore((s) => s.manifestStatus);
+  const maps = usePresetStore((s) => s.maps);
+  const listed = listedPresets(maps);
+  // 一覧の欄を出すのは、一覧に出すマップがあるとき（と一覧を読めなかったとき）だけ
+  const showPresets = (status === 'ready' && listed.length > 0) || status === 'error';
+  const helpLink = (
+    <button
+      type="button"
+      onClick={() => setHelpOpen(true)}
+      className="mt-4 self-start text-sm text-sky-400 underline-offset-2 hover:underline"
+    >
+      使い方を見る（？）
+    </button>
+  );
   if (booting) {
     return (
       <div className="absolute inset-0 flex items-center justify-center text-sm text-slate-400" role="status">
@@ -24,12 +39,12 @@ export function WelcomeScreen() {
   return (
     <div className="absolute inset-0 overflow-y-auto" data-testid="welcome">
       <div className="flex min-h-full items-center justify-center p-4 sm:p-6">
-        <div className="flex w-full max-w-5xl flex-col gap-4 lg:flex-row lg:items-stretch">
+        <div className={`flex w-full flex-col gap-4 lg:flex-row lg:items-stretch ${showPresets ? 'max-w-5xl' : 'max-w-2xl'}`}>
           <section
             aria-labelledby="welcome-own"
             className="flex flex-col rounded-xl border-2 border-dashed border-slate-600 bg-slate-900/70 p-5 sm:p-6 lg:flex-[3]"
           >
-            <div className="mb-1 text-xs font-medium tracking-wide text-sky-400">1</div>
+            {showPresets && <div className="mb-1 text-xs font-medium tracking-wide text-sky-400">1</div>}
             <h2 id="welcome-own" className="mb-2 text-lg font-semibold text-slate-100">
               自分の地図を測る
             </h2>
@@ -66,36 +81,32 @@ export function WelcomeScreen() {
                 <span className="text-slate-400">色の名前や計測はこのブラウザ（localStorage）にだけ保存されます。</span>
               </span>
             </p>
+            {!showPresets && helpLink}
           </section>
 
-          <section
-            aria-labelledby="welcome-presets"
-            className="flex flex-col rounded-xl border border-slate-700 bg-slate-900/70 p-5 sm:p-6 lg:flex-[2]"
-          >
-            <div className="mb-1 text-xs font-medium tracking-wide text-sky-400">2</div>
-            <h2 id="welcome-presets" className="mb-2 text-lg font-semibold text-slate-100">
-              登録済みマップを開く
-            </h2>
-            <p className="mb-3 text-sm leading-relaxed text-slate-400">用意された地図をワンクリックで開いて試せます。</p>
-            <PresetList />
-            <button
-              type="button"
-              onClick={() => setHelpOpen(true)}
-              className="mt-4 self-start text-sm text-sky-400 underline-offset-2 hover:underline"
+          {showPresets && (
+            <section
+              aria-labelledby="welcome-presets"
+              className="flex flex-col rounded-xl border border-slate-700 bg-slate-900/70 p-5 sm:p-6 lg:flex-[2]"
             >
-              使い方を見る（？）
-            </button>
-          </section>
+              <div className="mb-1 text-xs font-medium tracking-wide text-sky-400">2</div>
+              <h2 id="welcome-presets" className="mb-2 text-lg font-semibold text-slate-100">
+                登録済みマップを開く
+              </h2>
+              <p className="mb-3 text-sm leading-relaxed text-slate-400">用意された地図をワンクリックで開いて試せます。</p>
+              <PresetList maps={listed} />
+              {helpLink}
+            </section>
+          )}
         </div>
       </div>
     </div>
   );
 }
 
-function PresetList() {
+function PresetList({ maps }: { maps: PresetEntry[] }) {
   const status = usePresetStore((s) => s.manifestStatus);
   const error = usePresetStore((s) => s.manifestError);
-  const maps = usePresetStore((s) => s.maps);
   const base = usePresetStore((s) => s.manifestHref);
   if (status === 'idle' || status === 'loading') return <p className="text-sm text-slate-500">一覧を読み込み中…</p>;
   if (status === 'error') return <p className="text-sm text-slate-500">登録済みマップの一覧を読み込めませんでした（{error}）。</p>;

@@ -3,6 +3,7 @@
  *
  * { "version": 1, "maps": [ { id, title, mapUrl, ... } ] }（maps の配列だけを置いてもよい）
  * 不正な項目はその 1 件だけを読み飛ばし、理由を warnings に入れる（一覧全体は壊さない）。
+ * 初期画面の一覧に出すのは "listed": true の項目だけ。それ以外は共有リンク（?map=<id>）専用。
  */
 
 import { EARTH_MEAN_RADIUS_KM } from '../geo/constants';
@@ -35,6 +36,8 @@ export interface PresetEntry {
   measurementsUrl?: string;
   seaZonesUrl?: string;
   defaultView?: PresetDefaultView;
+  /** 初期画面の一覧に出す（省略時は出さない＝共有リンク専用） */
+  listed?: true;
 }
 
 export interface PresetManifest {
@@ -140,6 +143,8 @@ export function parsePresetEntry(v: unknown, warn: (m: string) => void = () => u
   }
   const view = parseView(r.defaultView, w);
   if (view) entry.defaultView = view;
+  if (r.listed === true) entry.listed = true;
+  else if (r.listed !== undefined && r.listed !== false) w('listed は true / false で指定してください（一覧には出しません）');
   return entry;
 }
 
@@ -165,6 +170,11 @@ export function parseManifest(data: unknown): PresetManifest {
 
 export function findPreset(manifest: Pick<PresetManifest, 'maps'> | null, id: string): PresetEntry | null {
   return manifest?.maps.find((m) => m.id === id) ?? null;
+}
+
+/** 初期画面の一覧に出す項目（"listed": true のものだけ。並びは manifest.json の順） */
+export function listedPresets(maps: readonly PresetEntry[]): PresetEntry[] {
+  return maps.filter((m) => m.listed === true);
 }
 
 export function presetRadiusKm(entry: PresetEntry): number {

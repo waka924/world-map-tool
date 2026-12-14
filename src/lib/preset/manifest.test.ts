@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { EARTH_MEAN_RADIUS_KM } from '../geo/constants';
 import { parsePalette } from '../io/paletteIO';
 import { parseMeasurements } from '../io/measurementsIO';
-import { findPreset, isSafeAssetPath, parseManifest, parsePresetEntry, presetRadiusKm } from './manifest';
+import { findPreset, isSafeAssetPath, listedPresets, parseManifest, parsePresetEntry, presetRadiusKm } from './manifest';
 
 const ok = { id: 'sample', title: 'サンプル', mapUrl: 'sample/map.png' };
 
@@ -92,6 +92,21 @@ describe('manifest.json の検証', () => {
     expect(warnings.length).toBe(8);
   });
 
+  it('一覧に出すのは listed: true の項目だけ（省略・false は共有リンク専用）', () => {
+    const m = parseManifest([
+      { ...ok, id: 'a' },
+      { ...ok, id: 'b', listed: true },
+      { ...ok, id: 'c', listed: false },
+      { ...ok, id: 'd', listed: 'yes' },
+    ]);
+    expect(m.maps.map((e) => e.id)).toEqual(['a', 'b', 'c', 'd']); // どれも ?map= では開ける
+    expect(listedPresets(m.maps).map((e) => e.id)).toEqual(['b']);
+    expect(m.maps.find((e) => e.id === 'a')!.listed).toBeUndefined();
+    expect(m.warnings).toHaveLength(1);
+    expect(m.warnings[0]).toContain('listed');
+    expect(findPreset(m, 'a')).not.toBeNull();
+  });
+
   it('取得してよいパス：相対パスと http(s) だけ', () => {
     for (const p of ['a.png', './a/b.png', '../x.json', '地図/世界.png', 'https://cdn.example.com/a.png', 'http://localhost:8080/a.png']) {
       expect(isSafeAssetPath(p), p).toBe(true);
@@ -130,6 +145,7 @@ describe('同梱の public/maps/manifest.json', () => {
     expect(sample).not.toBeNull();
     expect(sample!.author).toBeTruthy();
     expect(sample!.license).toBeTruthy();
+    expect(listedPresets(manifest.maps).map((e) => e.id)).toContain('sample');
   });
 
   it('参照しているファイルがすべて public/maps/ にある', () => {

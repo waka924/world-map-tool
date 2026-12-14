@@ -23,7 +23,8 @@
       "thumbnailUrl": "sample/sample-world.png",
       "paletteUrl": "sample/palette.json",
       "measurementsUrl": "sample/measurements.json",
-      "defaultView": { "mode": "2d" }
+      "defaultView": { "mode": "2d" },
+      "listed": true
     }
   ]
 }
