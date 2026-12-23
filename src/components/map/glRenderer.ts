@@ -98,6 +98,8 @@ export interface RenderParams {
   selection?: SelectionMaskRef | null;
   /** 逆投影の一時プレビュー（setPreviewImage で載せた正距円筒の RGBA）を重ねる不透明度。null なら重ねない */
   preview?: { opacity: number } | null;
+  /** 計測対象の色の代わりに描く表示用テクスチャ（setBaseImage の key）。null・未登録なら測定データの色で描く */
+  base?: string | null;
 }
 
 export type DimMode = 'none' | 'darken' | 'lighten';
@@ -189,6 +191,8 @@ export interface ExportParams {
   maritime?: MaritimeOverlay | null;
   highlightStyle?: HighlightStyle;
   selection?: SelectionMaskRef | null;
+  /** 計測対象の色の代わりに描く表示用テクスチャ（setBaseImage の key） */
+  base?: string | null;
 }
 
 export interface RendererOptions {
@@ -259,6 +263,10 @@ uniform ivec2 uSelTileSize;
 uniform int uSelTilesX;
 // 逆投影の一時プレビュー（正距円筒の RGBA、プリマルチプライ）
 uniform sampler2D uRgba;
+// 表示用テクスチャ（衛星写真など。正距円筒の RGBA、ミップマップつき）。計測対象の色の代わりに描く
+uniform sampler2D uBase;
+uniform int uBaseOn;
+uniform vec2 uBaseSize;     // 表示用テクスチャの大きさ（px。測定データと違ってもよい）
 out vec4 outColor;
 
 const float PI = 3.141592653589793;
@@ -330,6 +338,26 @@ vec4 smoothColor(vec2 texel, vec2 fp) {
     acc /= float(steps * steps);
   }
   return acc.a > 0.0 ? vec4(acc.rgb / acc.a, acc.a) : vec4(0.0);
+}
+
+// 表示用テクスチャの色。透過・非表示（海の透過など）は測定データのフラグで決める。
+// ミップマップの段は、画面 1 デバイス px あたりのテクセルの変化（gx, gy）を textureGrad に渡して選ぶ
+// （暗黙の微分だと経度 ±180° の継ぎ目で値が跳び、線が出るため）
+vec4 baseColor(vec2 texel, vec2 gx, vec2 gy, vec2 fp) {
+  vec4 e = lutAt(idAt(pixelOf(texel)));
+  uint f = flagsOf(e);
+  float a = ((f & F_OPAQUE) != 0u && (f & F_HIDDEN) == 0u) ? 1.0 : 0.0;
+  vec2 uv = texel / uImgSize;
+  vec3 rgb;
+  if (uSmooth == 0 && max(fp.x, fp.y) <= 1.0) {
+    // ドット表示で拡大中：最も近い画素（経度方向は巡回）
+    float qx = mod(floor(uv.x * uBaseSize.x), uBaseSize.x);
+    float qy = clamp(floor(uv.y * uBaseSize.y), 0.0, uBaseSize.y - 1.0);
+    rgb = texelFetch(uBase, ivec2(int(qx), int(qy)), 0).rgb;
+  } else {
+    rgb = textureGrad(uBase, uv, gx / uImgSize, gy / uImgSize).rgb;
+  }
+  return vec4(rgb, a);
 }
 
 // 平面 (X, Y)（単位球）→ 視点座標の単位ベクトル。定義域外なら w = 0
@@ -512,7 +540,7 @@ void main() {
 
   // 1 画面ピクセルあたりのテクセル数
   vec2 fp = vec2(max(abs(gx.x), abs(gy.x)), max(abs(gx.y), abs(gy.y)));
-  vec4 c = uSmooth == 1 ? smoothColor(texel, fp) : colorAt(texel);
+  vec4 c = uBaseOn == 1 ? baseColor(texel, gx, gy, fp) : uSmooth == 1 ? smoothColor(texel, fp) : colorAt(texel);
   if (uMarOn == 1) c = overlayMaritime(c, texel, gx, gy);
 
   if (uHighlightOn == 1) {
@@ -596,6 +624,9 @@ const UNIFORM_NAMES = [
   'uSelTileSize',
   'uSelTilesX',
   'uRgba',
+  'uBase',
+  'uBaseOn',
+  'uBaseSize',
 ] as const;
 
 type Uniforms = Record<(typeof UNIFORM_NAMES)[number], WebGLUniformLocation | null>;
@@ -666,6 +697,14 @@ interface PassParams {
   hl: HighlightStyle;
   selection: SelectionMaskRef | null;
   preview?: { opacity: number } | null;
+  base: string | null;
+}
+
+/** 表示用テクスチャ（ミップマップつきの TEXTURE_2D） */
+interface BaseImageEntry {
+  tex: WebGLTexture;
+  w: number;
+  h: number;
 }
 
 export class MapRenderer {
@@ -685,6 +724,8 @@ export class MapRenderer {
   /** 逆投影の一時プレビュー（正距円筒の RGBA テクスチャ） */
   private previewTex: WebGLTexture | null = null;
   private previewSize = { w: 0, h: 0 };
+  /** 表示用テクスチャ（衛星写真など）。key は呼び出し側が決める（画像の URL） */
+  private baseImages = new Map<string, BaseImageEntry>();
   readonly maxTextureSize: number;
   readonly maxArrayLayers: number;
   /** 書き出しできる最大辺（px） */
@@ -729,11 +770,14 @@ export class MapRenderer {
     this.layers.clear();
     this.readFbo = null;
     this.previewTex = null;
+    for (const b of this.baseImages.values()) this.gl.deleteTexture(b.tex);
+    this.baseImages.clear();
   };
 
   private onRestoredEvent = () => {
     this.lost = false;
     this.layers.clear();
+    this.baseImages.clear(); // 表示用テクスチャは呼び出し側（displayTextures）が取得済みの画像から載せ直す
     this.init();
     const entries = [...this.sources];
     this.sources.clear();
@@ -796,6 +840,8 @@ export class MapRenderer {
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.dummyTiles);
     gl.activeTexture(gl.TEXTURE3);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.dummyTiles);
+    gl.activeTexture(gl.TEXTURE5);
+    gl.bindTexture(gl.TEXTURE_2D, this.dummyLut);
     gl.activeTexture(gl.TEXTURE0);
   }
 
@@ -940,6 +986,54 @@ export class MapRenderer {
   }
 
   /**
+   * 表示用テクスチャ（衛星写真など、正距円筒の画像）を key で載せる。同じ key があれば置き換える。
+   * ミップマップを作り、経度方向は巡回させる（縮小表示・図法ビューでもちらつかない）。
+   * 画素は ImageBitmap のまま GPU に渡す（UI スレッドで RGBA 配列を持たない）。一辺が maxTextureSize を超える画像は呼び出し側で縮めておく。
+   */
+  setBaseImage(key: string, img: ImageBitmap): void {
+    if (this.lost) throw new Error('WebGL コンテキストが失われています。');
+    if (img.width < 1 || img.height < 1 || img.width > this.maxTextureSize || img.height > this.maxTextureSize) {
+      throw new Error(`表示用の画像（${img.width}×${img.height}px）が GPU の上限 ${this.maxTextureSize}px を超えています。`);
+    }
+    this.removeBaseImage(key);
+    const gl = this.gl;
+    this.clearErrors();
+    const tex = gl.createTexture()!;
+    const levels = Math.floor(Math.log2(Math.max(img.width, img.height))) + 1;
+    gl.activeTexture(gl.TEXTURE5);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texStorage2D(gl.TEXTURE_2D, levels, gl.RGBA8, img.width, img.height);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.activeTexture(gl.TEXTURE0);
+    if (gl.getError() !== gl.NO_ERROR) {
+      gl.deleteTexture(tex);
+      throw this.glFail('表示用の画像の転送', Math.ceil((img.width * img.height * 16) / 3 / 1024 / 1024));
+    }
+    this.baseImages.set(key, { tex, w: img.width, h: img.height });
+  }
+
+  hasBaseImage(key: string): boolean {
+    return this.baseImages.has(key);
+  }
+
+  baseImageKeys(): string[] {
+    return [...this.baseImages.keys()];
+  }
+
+  removeBaseImage(key: string): void {
+    const b = this.baseImages.get(key);
+    if (b) this.gl.deleteTexture(b.tex);
+    this.baseImages.delete(key);
+  }
+
+  /**
    * 画素 (px, py) の色 ID を GPU のテクスチャから 1 texel だけ読み戻す（カーソル直下の色）。
    * まだ転送していない・読めないときは null。
    */
@@ -1073,11 +1167,13 @@ export class MapRenderer {
     gl.uniform1i(u.uMar, 2);
     gl.uniform1i(u.uSel, 3);
     gl.uniform1i(u.uRgba, 4);
+    gl.uniform1i(u.uBase, 5);
+    const baseEntry = p.base ? this.baseImages.get(p.base) : undefined;
     const mar = p.maritime;
     const marEntry = mar ? this.layers.get(mar.layerId) : undefined;
     const sel = p.selection && p.selection.w > 0 && p.selection.h > 0 ? p.selection : null;
     const selEntry = sel && this.isComplete(sel.layerId) ? this.layers.get(sel.layerId) : undefined;
-    gl.uniform1i(u.uNeedGrad, p.smooth || p.highlightKey !== null || selEntry || marEntry ? 1 : 0);
+    gl.uniform1i(u.uNeedGrad, p.smooth || p.highlightKey !== null || selEntry || marEntry || baseEntry ? 1 : 0);
     gl.uniform1i(u.uProj, p.proj ? p.proj.code : 0);
     if (p.proj) {
       gl.uniformMatrix3fv(u.uRot, false, p.proj.m);
@@ -1146,6 +1242,15 @@ export class MapRenderer {
         gl.uniform1i(u.uSelTilesX, selEntry.grid.tilesX);
       }
       gl.uniform1i(u.uIsolateOn, iso ? 1 : 0);
+      // 計測対象は、表示用テクスチャがあればその色で描く（透過・ハイライト・領海などの判定は測定データのまま）
+      const baseOn = layer.isTarget && !!baseEntry;
+      gl.uniform1i(u.uBaseOn, baseOn ? 1 : 0);
+      if (baseOn && baseEntry) {
+        gl.activeTexture(gl.TEXTURE5);
+        gl.bindTexture(gl.TEXTURE_2D, baseEntry.tex);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.uniform2f(u.uBaseSize, baseEntry.w, baseEntry.h);
+      }
       const marOn = layer.isTarget && !!mar && !!marEntry;
       gl.uniform1i(u.uMarOn, marOn ? 1 : 0);
       if (marOn) {
@@ -1224,6 +1329,7 @@ export class MapRenderer {
       hl: p.highlightStyle ?? DEFAULT_HIGHLIGHT_STYLE,
       selection: p.selection ?? null,
       preview: p.preview ?? null,
+      base: p.base ?? null,
     });
   }
 
@@ -1285,6 +1391,7 @@ export class MapRenderer {
           maritime: p.maritime ?? null,
           hl: p.highlightStyle ?? DEFAULT_HIGHLIGHT_STYLE,
           selection: p.selection ?? null,
+          base: p.base ?? null,
         });
         gl.readPixels(0, 0, width, rows, gl.RGBA, gl.UNSIGNED_BYTE, band);
         // GL は下から上へ並ぶので上下を入れ替えて格納
@@ -1349,6 +1456,7 @@ export class MapRenderer {
 
   dispose(): void {
     this.setPreviewImage(null);
+    for (const key of [...this.baseImages.keys()]) this.removeBaseImage(key);
     for (const id of [...this.layers.keys()]) this.remove(id);
     if (this.readFbo) this.gl.deleteFramebuffer(this.readFbo);
     this.readFbo = null;

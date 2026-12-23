@@ -1,0 +1,14 @@
+{
+  "#2E6E9E": {
+    "name": "海洋・湖沼",
+    "category": "",
+    "role": "sea",
+    "note": "Natural Earth 10m。外洋につながらない水域（主要湖沼）は水域タブで自動的に「湖・内水面」になります"
+  },
+  "#C8B98F": {
+    "name": "陸地",
+    "category": "",
+    "role": "land",
+    "note": "Natural Earth 10m land から主要湖沼を除いた陸地（南極の棚氷は含まない）"
+  }
+}

@@ -4,6 +4,12 @@
  * { "version": 1, "maps": [ { id, title, mapUrl, ... } ] }（maps の配列だけを置いてもよい）
  * 不正な項目はその 1 件だけを読み飛ばし、理由を warnings に入れる（一覧全体は壊さない）。
  * 初期画面の一覧に出すのは "listed": true の項目だけ。それ以外は共有リンク（?map=<id>）専用。
+ *
+ * 測定用データ（裏）と表示用テクスチャ（表）を分けるプリセット（現実の地球など）は、任意で次を書く:
+ *   "measureUrl": 面積・連結成分・領海/EEZ・クリック判定に使う PNG（mapUrl の別名。どちらか一方は必須）
+ *   "displayVariants": 画面と図法書き出しに描く画像の候補 [{ id, label, title?, url }]（{ id: { label, url } } の形でもよい）
+ *   "defaultVariant": 最初に表示する候補の id（省略時は先頭）
+ *   "attribution": 出典 [{ text, url? }]（画面の下端に小さく出す）
  */
 
 import { EARTH_MEAN_RADIUS_KM } from '../geo/constants';
@@ -23,6 +29,25 @@ export interface PresetDefaultView {
   zoom?: number;
 }
 
+/** 表示用テクスチャの候補（url が測定用 PNG と同じなら、測定データをそのまま描く） */
+export interface PresetDisplayVariant {
+  /** 英数字・ハイフン・アンダースコア（32 文字まで） */
+  id: string;
+  /** 切替ボタンの短い名前（例: 衛星） */
+  label: string;
+  /** ツールチップなどに出す名前（例: 衛星写真） */
+  title: string;
+  /** manifest.json からの相対パス、または http(s) の URL（PNG・WebP・JPEG） */
+  url: string;
+}
+
+/** 出典の 1 項目 */
+export interface PresetAttribution {
+  text: string;
+  /** 出典のページ（http(s) のみ） */
+  url?: string;
+}
+
 export interface PresetEntry {
   id: string;
   title: string;
@@ -30,7 +55,15 @@ export interface PresetEntry {
   author?: string;
   license?: string;
   planetRadiusKm?: number;
+  /** 測定用 PNG（manifest に measureUrl だけが書かれていればその値） */
   mapUrl: string;
+  /** 測定用 PNG を明示したとき（mapUrl と同じ値） */
+  measureUrl?: string;
+  /** 表示用テクスチャの候補（2 つ以上あると、地図の上に切替が出る） */
+  displayVariants?: PresetDisplayVariant[];
+  /** 最初に表示する候補の id（displayVariants のどれか） */
+  defaultVariant?: string;
+  attribution?: PresetAttribution[];
   thumbnailUrl?: string;
   paletteUrl?: string;
   measurementsUrl?: string;
@@ -67,6 +100,65 @@ export function isSafeAssetPath(v: unknown): v is string {
 
 const optText = (v: unknown, max = 2000): string | undefined => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/** 表示用テクスチャの候補の id */
+export const VARIANT_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
+/** 候補の数の上限 */
+export const MAX_DISPLAY_VARIANTS = 8;
+
+const isHttpUrl = (v: string) => /^https?:\/\//i.test(v);
+
+function parseVariants(v: unknown, warn: (m: string) => void): PresetDisplayVariant[] | undefined {
+  if (v === undefined) return undefined;
+  // { binary: { label, url }, ... } の形も受け付ける（書いた順に並べる）
+  const list: unknown[] | null = Array.isArray(v)
+    ? v
+    : isRecord(v)
+      ? Object.entries(v).map(([id, x]) => (isRecord(x) ? { id, ...x } : x))
+      : null;
+  if (!list) {
+    warn('displayVariants は配列（またはオブジェクト）で指定してください（無視しました）');
+    return undefined;
+  }
+  const out: PresetDisplayVariant[] = [];
+  const seen = new Set<string>();
+  list.forEach((x, i) => {
+    const at = `displayVariants[${i}]`;
+    if (!isRecord(x)) return warn(`${at} がオブジェクトではありません（無視しました）`);
+    if (typeof x.id !== 'string' || !VARIANT_ID_RE.test(x.id))
+      return warn(`${at}: id は英数字・ハイフン・アンダースコア（32 文字まで）です（無視しました）`);
+    if (seen.has(x.id)) return warn(`${at}: id「${x.id}」が重複しています（最初の 1 件だけを使います）`);
+    if (!isSafeAssetPath(x.url)) return warn(`${at}: url（画像の相対パス）がないか、使えない形式です（無視しました）`);
+    if (out.length >= MAX_DISPLAY_VARIANTS) return warn(`${at}: 表示の候補は ${MAX_DISPLAY_VARIANTS} 個までです（無視しました）`);
+    const label = optText(x.label, 24) ?? x.id;
+    seen.add(x.id);
+    out.push({ id: x.id, label, title: optText(x.title, 80) ?? label, url: x.url.trim() });
+  });
+  return out.length > 0 ? out : undefined;
+}
+
+function parseAttribution(v: unknown, warn: (m: string) => void): PresetAttribution[] | undefined {
+  if (v === undefined) return undefined;
+  const list = typeof v === 'string' ? [{ text: v }] : Array.isArray(v) ? v : null;
+  if (!list) {
+    warn('attribution は配列で指定してください（無視しました）');
+    return undefined;
+  }
+  const out: PresetAttribution[] = [];
+  list.slice(0, 8).forEach((x, i) => {
+    const r = typeof x === 'string' ? { text: x } : x;
+    const text = isRecord(r) ? optText(r.text, 120) : undefined;
+    if (!text || !isRecord(r)) return warn(`attribution[${i}]: text がありません（無視しました）`);
+    const item: PresetAttribution = { text };
+    if (r.url !== undefined) {
+      if (typeof r.url === 'string' && isHttpUrl(r.url.trim()) && isSafeAssetPath(r.url)) item.url = r.url.trim();
+      else warn(`attribution[${i}]: url は http(s) の URL です（リンクなしで表示します）`);
+    }
+    out.push(item);
+  });
+  return out.length > 0 ? out : undefined;
+}
 
 function parseView(v: unknown, warn: (m: string) => void): PresetDefaultView | undefined {
   if (v === undefined) return undefined;
@@ -120,12 +212,17 @@ export function parsePresetEntry(v: unknown, warn: (m: string) => void = () => u
     warn(`${label}: title がありません`);
     return null;
   }
-  if (!isSafeAssetPath(r.mapUrl)) {
+  const w = (m: string) => warn(`${label}: ${m}`);
+  const measure = isSafeAssetPath(r.measureUrl) ? r.measureUrl.trim() : null;
+  const map = isSafeAssetPath(r.mapUrl) ? r.mapUrl.trim() : null;
+  if (r.measureUrl !== undefined && !measure) w('measureUrl が使えない形式です（無視しました）');
+  if (!measure && !map) {
     warn(`${label}: mapUrl（ベースマップ PNG の相対パス）がないか、使えない形式です`);
     return null;
   }
-  const w = (m: string) => warn(`${label}: ${m}`);
-  const entry: PresetEntry = { id: r.id, title, mapUrl: r.mapUrl.trim() };
+  if (measure && map && measure !== map) w('measureUrl と mapUrl が違います（測定には measureUrl を使います）');
+  const entry: PresetEntry = { id: r.id, title, mapUrl: (measure ?? map)! };
+  if (measure) entry.measureUrl = measure;
   const description = optText(r.description);
   const author = optText(r.author, 200);
   const license = optText(r.license, 200);
@@ -143,6 +240,16 @@ export function parsePresetEntry(v: unknown, warn: (m: string) => void = () => u
   }
   const view = parseView(r.defaultView, w);
   if (view) entry.defaultView = view;
+  const variants = parseVariants(r.displayVariants, w);
+  if (variants) {
+    entry.displayVariants = variants;
+    if (r.defaultVariant !== undefined) {
+      if (typeof r.defaultVariant === 'string' && variants.some((x) => x.id === r.defaultVariant)) entry.defaultVariant = r.defaultVariant;
+      else w(`defaultVariant「${String(r.defaultVariant)}」は displayVariants にありません（先頭の候補を使います）`);
+    }
+  } else if (r.defaultVariant !== undefined) w('defaultVariant は displayVariants と一緒に指定してください（無視しました）');
+  const attribution = parseAttribution(r.attribution, w);
+  if (attribution) entry.attribution = attribution;
   if (r.listed === true) entry.listed = true;
   else if (r.listed !== undefined && r.listed !== false) w('listed は true / false で指定してください（一覧には出しません）');
   return entry;
@@ -175,6 +282,11 @@ export function findPreset(manifest: Pick<PresetManifest, 'maps'> | null, id: st
 /** 初期画面の一覧に出す項目（"listed": true のものだけ。並びは manifest.json の順） */
 export function listedPresets(maps: readonly PresetEntry[]): PresetEntry[] {
   return maps.filter((m) => m.listed === true);
+}
+
+/** 測定（面積・連結成分・領海/EEZ・クリック判定）に使う PNG のパス */
+export function presetMeasureUrl(entry: PresetEntry): string {
+  return entry.measureUrl ?? entry.mapUrl;
 }
 
 export function presetRadiusKm(entry: PresetEntry): number {

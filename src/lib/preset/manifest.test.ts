@@ -2,7 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { EARTH_MEAN_RADIUS_KM } from '../geo/constants';
 import { parsePalette } from '../io/paletteIO';
 import { parseMeasurements } from '../io/measurementsIO';
-import { findPreset, isSafeAssetPath, listedPresets, parseManifest, parsePresetEntry, presetRadiusKm } from './manifest';
+import { hasDisplaySwitch, resolveDisplayVariants } from './displayVariants';
+import {
+  findPreset,
+  isSafeAssetPath,
+  listedPresets,
+  parseManifest,
+  parsePresetEntry,
+  presetMeasureUrl,
+  presetRadiusKm,
+  type PresetEntry,
+} from './manifest';
 
 const ok = { id: 'sample', title: 'サンプル', mapUrl: 'sample/map.png' };
 
@@ -128,6 +138,114 @@ describe('manifest.json の検証', () => {
   });
 });
 
+describe('測定用データ（裏）と表示用テクスチャ（表）の分離', () => {
+  const earth = {
+    id: 'earth',
+    title: 'Earth',
+    measureUrl: 'earth/earth_binary.png',
+    displayVariants: [
+      { id: 'binary', label: '二値', title: '二値画像', url: 'earth/earth_binary.png' },
+      { id: 'satellite', label: '衛星', title: '衛星写真', url: 'earth/earth_satellite.webp' },
+      { id: 'satellite_labeled', label: '衛星+国境', title: '衛星＋国境・ラベル', url: 'earth/earth_satellite_labeled.webp' },
+    ],
+    defaultVariant: 'binary',
+    attribution: [{ text: 'NASA Visible Earth (Blue Marble)', url: 'https://visibleearth.nasa.gov/' }, { text: 'Natural Earth' }],
+  };
+
+  it('measureUrl だけでも読め、mapUrl に同じ値が入る（従来の処理はそのまま動く）', () => {
+    const warnings: string[] = [];
+    const e = parsePresetEntry(earth, (w) => warnings.push(w))!;
+    expect(warnings).toEqual([]);
+    expect(e.mapUrl).toBe('earth/earth_binary.png');
+    expect(e.measureUrl).toBe('earth/earth_binary.png');
+    expect(presetMeasureUrl(e)).toBe('earth/earth_binary.png');
+    expect(e.displayVariants!.map((v) => [v.id, v.label, v.title])).toEqual([
+      ['binary', '二値', '二値画像'],
+      ['satellite', '衛星', '衛星写真'],
+      ['satellite_labeled', '衛星+国境', '衛星＋国境・ラベル'],
+    ]);
+    expect(e.defaultVariant).toBe('binary');
+    expect(e.attribution).toEqual([
+      { text: 'NASA Visible Earth (Blue Marble)', url: 'https://visibleearth.nasa.gov/' },
+      { text: 'Natural Earth' },
+    ]);
+    expect(hasDisplaySwitch(e)).toBe(true);
+  });
+
+  it('既存の架空世界プリセット（任意項目なし）には何も足さない', () => {
+    const e = parsePresetEntry(ok)!;
+    expect(e).toEqual({ id: 'sample', title: 'サンプル', mapUrl: 'sample/map.png' });
+    expect(presetMeasureUrl(e)).toBe('sample/map.png');
+    expect(hasDisplaySwitch(e)).toBe(false);
+    expect(resolveDisplayVariants(e, 'https://x.example/maps/manifest.json')).toBeNull();
+  });
+
+  it('{ id: { label, url } } の形でも書いた順に読む', () => {
+    const e = parsePresetEntry({
+      ...ok,
+      displayVariants: { a: { label: 'A', url: 'a.png' }, b: { label: 'B', title: 'ビー', url: 'b.webp' } },
+      defaultVariant: 'b',
+    })!;
+    expect(e.displayVariants).toEqual([
+      { id: 'a', label: 'A', title: 'A', url: 'a.png' },
+      { id: 'b', label: 'B', title: 'ビー', url: 'b.webp' },
+    ]);
+    expect(e.defaultVariant).toBe('b');
+  });
+
+  it('不正な候補・出典は 1 件ずつ捨てて警告し、ほかは使う', () => {
+    const warnings: string[] = [];
+    const e = parsePresetEntry(
+      {
+        ...ok,
+        measureUrl: 'javascript:x',
+        displayVariants: [
+          { id: 'ok', label: 'OK', url: 'ok.webp' },
+          { id: 'ok', label: '重複', url: 'dup.webp' },
+          { id: 'bad id', label: 'x', url: 'x.webp' },
+          { id: 'nourl', label: 'x' },
+          { id: 'evil', label: 'x', url: 'data:image/png;base64,xx' },
+          'str',
+        ],
+        defaultVariant: 'missing',
+        attribution: [{ text: 'A', url: 'javascript:alert(1)' }, { url: 'https://x' }, 'B'],
+      },
+      (w) => warnings.push(w),
+    )!;
+    expect(e.mapUrl).toBe('sample/map.png'); // measureUrl が不正なら mapUrl を使う
+    expect(e.measureUrl).toBeUndefined();
+    expect(e.displayVariants!.map((v) => v.id)).toEqual(['ok']);
+    expect(e.defaultVariant).toBeUndefined();
+    expect(e.attribution).toEqual([{ text: 'A' }, { text: 'B' }]);
+    expect(hasDisplaySwitch(e)).toBe(false); // 1 つだけなら切替は出さない
+    // measureUrl・候補 5 件・defaultVariant・出典の url・出典の text
+    expect(warnings).toHaveLength(9);
+  });
+
+  it('measureUrl と mapUrl が違えば measureUrl を使って警告', () => {
+    const warnings: string[] = [];
+    const e = parsePresetEntry({ ...ok, measureUrl: 'm.png' }, (w) => warnings.push(w))!;
+    expect(e.mapUrl).toBe('m.png');
+    expect(warnings).toHaveLength(1);
+  });
+
+  it('候補の URL は manifest.json（BASE_URL 基準）から解決し、測定用 PNG と同じものは追加取得しない', () => {
+    const e = parsePresetEntry(earth)! as PresetEntry;
+    // GitHub Pages のサブパス配信
+    const r = resolveDisplayVariants(e, 'https://user.github.io/world-map-tool/maps/manifest.json')!;
+    expect(r.defaultId).toBe('binary');
+    expect(r.variants.map((v) => [v.id, v.kind, v.url])).toEqual([
+      ['binary', 'measure', 'https://user.github.io/world-map-tool/maps/earth/earth_binary.png'],
+      ['satellite', 'image', 'https://user.github.io/world-map-tool/maps/earth/earth_satellite.webp'],
+      ['satellite_labeled', 'image', 'https://user.github.io/world-map-tool/maps/earth/earth_satellite_labeled.webp'],
+    ]);
+    // 既定がなければ先頭
+    const r2 = resolveDisplayVariants({ ...e, defaultVariant: undefined }, 'http://localhost:5173/maps/manifest.json')!;
+    expect(r2.defaultId).toBe('binary');
+    expect(r2.variants[1].url).toBe('http://localhost:5173/maps/earth/earth_satellite.webp');
+  });
+});
+
 // 同梱のプリセット一覧（public/maps/）の検証：登録内容が正しく、参照しているファイルが実在する
 const files = import.meta.glob('../../../public/maps/**/*', { query: '?url', import: 'default', eager: true });
 const raws = import.meta.glob('../../../public/maps/**/*.json', { query: '?raw', import: 'default', eager: true }) as Record<
@@ -148,9 +266,31 @@ describe('同梱の public/maps/manifest.json', () => {
     expect(listedPresets(manifest.maps).map((e) => e.id)).toContain('sample');
   });
 
+  it('現実の地球（earth）が 3 つの表示と出典つきで登録されている', () => {
+    const earth = findPreset(manifest, 'earth')!;
+    expect(earth).not.toBeNull();
+    expect(earth.listed).toBe(true);
+    expect(presetMeasureUrl(earth)).toBe('earth/earth_binary.png');
+    expect(earth.displayVariants!.map((v) => v.id)).toEqual(['binary', 'satellite', 'satellite_labeled']);
+    expect(earth.displayVariants!.map((v) => v.label)).toEqual(['二値', '衛星', '衛星+国境']);
+    expect(earth.defaultVariant).toBe('binary');
+    expect(earth.attribution!.map((a) => a.text).join(' / ')).toBe('NASA Visible Earth (Blue Marble) / Natural Earth');
+    const r = resolveDisplayVariants(earth, 'https://x.example/maps/manifest.json')!;
+    expect(r.variants.map((v) => v.kind)).toEqual(['measure', 'image', 'image']);
+    // 二値画像のパレット：海 1 色・陸 1 色
+    const palette = parsePalette(raws[`${PREFIX}earth/palette.json`]);
+    expect(
+      Object.values(palette)
+        .map((p) => p.role)
+        .sort(),
+    ).toEqual(['land', 'sea']);
+    expect(palette['#2E6E9E']?.role).toBe('sea');
+  });
+
   it('参照しているファイルがすべて public/maps/ にある', () => {
     for (const e of manifest.maps) {
-      for (const p of [e.mapUrl, e.thumbnailUrl, e.paletteUrl, e.measurementsUrl, e.seaZonesUrl]) {
+      const variants = (e.displayVariants ?? []).map((v) => v.url);
+      for (const p of [e.mapUrl, e.thumbnailUrl, e.paletteUrl, e.measurementsUrl, e.seaZonesUrl, ...variants]) {
         if (!p || /^https?:/.test(p)) continue;
         const path = new URL(p, 'https://x.example/maps/manifest.json').pathname.replace(/^\/maps\//, '');
         expect(Object.keys(files), `${e.id}: ${p}`).toContain(`${PREFIX}${decodeURIComponent(path)}`);

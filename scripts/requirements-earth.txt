@@ -1,0 +1,4 @@
+# scripts/generate_earth_assets.py の依存（python -m venv scripts/.venv → pip install -r scripts/requirements-earth.txt）
+numpy>=2.0
+Pillow>=11.0
+pyshp>=2.3

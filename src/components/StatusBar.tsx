@@ -3,6 +3,8 @@ import { formatLatLon } from '../lib/geo/format';
 import { PROJECTION_SHORT_LABELS } from '../lib/geo/projection';
 import { ROLE_LABELS } from '../lib/model';
 import { useAppStore, useCursorStore } from '../store/appStore';
+import { usePresetStore } from '../store/presetStore';
+import { PresetAttribution } from './PresetAttribution';
 
 export function StatusBar() {
   const cursor = useCursorStore((s) => s.cursor);
@@ -13,6 +15,8 @@ export function StatusBar() {
   const mode = useAppStore((s) => s.mode);
   const viewMode = useAppStore((s) => s.viewMode);
   const kind = useAppStore((s) => s.projection.kind);
+  // 登録済みマップの出典（現実の地球なら NASA Visible Earth / Natural Earth）
+  const attribution = usePresetStore((s) => s.current?.attribution);
 
   const hex = cursor?.key != null ? keyToHex(cursor.key) : null;
   const entry = hex ? palette[hex] : undefined;
@@ -20,10 +24,10 @@ export function StatusBar() {
   const kmPerPx = target ? (2 * Math.PI * radiusKm) / target.width : null;
 
   return (
-    <footer className="flex h-7 shrink-0 items-center gap-5 border-t border-slate-800 bg-slate-900 px-3 font-mono text-[11px] text-slate-400">
+    <footer className="flex h-7 shrink-0 items-center gap-5 overflow-hidden whitespace-nowrap border-t border-slate-800 bg-slate-900 px-3 font-mono text-[11px] text-slate-400">
       <span className="w-44 text-slate-200">{cursor ? formatLatLon(cursor) : '—'}</span>
       <span className="w-28">{cursor && cursor.x !== null ? `x ${cursor.x}, y ${cursor.y}` : 'x —, y —'}</span>
-      <span className="flex min-w-0 flex-1 items-center gap-2">
+      <span className="flex min-w-28 flex-1 items-center gap-2 overflow-hidden">
         {hex ? (
           <>
             <span className="h-3 w-3 shrink-0 rounded-sm border border-white/30" style={{ background: hex }} />
@@ -53,6 +57,9 @@ export function StatusBar() {
       </span>
       {kmPerPx !== null && <span title="赤道上で 1 ピクセルあたりの距離">1px≈{kmPerPx.toFixed(2)}km（赤道）</span>}
       <span title="惑星半径">R={radiusKm.toLocaleString('ja-JP', { maximumFractionDigits: 6 })} km</span>
+      {target && (
+        <PresetAttribution items={attribution} className="min-w-24 max-w-[24rem] shrink truncate font-sans text-[10px] text-slate-500" />
+      )}
     </footer>
   );
 }

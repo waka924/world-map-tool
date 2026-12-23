@@ -25,6 +25,37 @@
       "measurementsUrl": "sample/measurements.json",
       "defaultView": { "mode": "2d" },
       "listed": true
+    },
+    {
+      "id": "earth",
+      "title": "Earth（現実の地球）",
+      "description": "現実の地球を 8192×4096px の正距円筒図法で収めたマップです。面積・陸塊・海岸線・領海/EEZ は陸と海の二値画像で正確に測り、表示は「二値」「衛星写真」「衛星写真＋国境・国名」から切り替えられます（衛星写真は選んだときに読み込みます）。",
+      "author": "NASA Earth Observatory（Blue Marble）・Natural Earth",
+      "license": "パブリックドメイン（NASA の画像は出典表示が必要）",
+      "planetRadiusKm": 6371.0088,
+      "measureUrl": "earth/earth_binary.png",
+      "displayVariants": [
+        { "id": "binary", "label": "二値", "title": "二値画像（陸と海）", "url": "earth/earth_binary.png" },
+        { "id": "satellite", "label": "衛星", "title": "衛星写真（NASA Blue Marble・2004 年 7 月）", "url": "earth/earth_satellite.webp" },
+        {
+          "id": "satellite_labeled",
+          "label": "衛星+国境",
+          "title": "衛星写真＋国境・国名ラベル",
+          "url": "earth/earth_satellite_labeled.webp"
+        }
+      ],
+      "defaultVariant": "binary",
+      "attribution": [
+        {
+          "text": "NASA Visible Earth (Blue Marble)",
+          "url": "https://visibleearth.nasa.gov/images/73751/july-blue-marble-next-generation-w-topography-and-bathymetry"
+        },
+        { "text": "Natural Earth", "url": "https://www.naturalearthdata.com/" }
+      ],
+      "thumbnailUrl": "earth/thumbnail.webp",
+      "paletteUrl": "earth/palette.json",
+      "defaultView": { "mode": "2d" },
+      "listed": true
     }
   ]
 }

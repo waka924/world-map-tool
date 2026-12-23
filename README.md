@@ -31,6 +31,9 @@ npm run build    # 型チェック＋本番ビルド（dist/）
 - プリセットを開いている間の変更（国名・計測・陸塊名・領海の設定など）は、localStorage のプリセットごとの保存先（`…@preset:<id>`）に記録され、
   自分の地図（ローカル作業）の保存データは上書きされません。テーマなどの表示の好みは共通です。ヘッダーのマップ名から「プリセットの初期設定に戻す」で同梱の内容に戻せます。
 - 同梱のサンプル（`public/maps/sample/`）と OGP 画像は `node scripts/gen-sample-map.mjs` で作り直せます（形は `src/lib/sample/sampleMap.ts`）。
+- **現実の地球**（`?map=earth`）：面積・陸塊・海岸線・領海/EEZ は陸と海の二値画像（8192×4096px）で測り、表示は地図右下の切替で
+  「二値」「衛星」（NASA Blue Marble）「衛星+国境」（国境線・国名入り）から選べます。衛星写真は選んだときに初めて読み込み、
+  切り替えても選択・計測線・領海・視点・図法はそのままです。画像は `scripts/generate_earth_assets.py`（Python）で作り直せます。
 
 ### 面積・計測（Phase 1）
 
@@ -86,6 +89,7 @@ npm run build    # 型チェック＋本番ビルド（dist/）
 | `src/lib/preset/` | プリセット一覧（manifest.json）の検証、`?map=` の解析と URL 更新、BASE_URL 基準のパス解決、進捗つきダウンロード |
 | `src/lib/workspace/` | localStorage の名前空間（ローカル／プリセットごと）の分離と、名前空間をまたいで共有する表示の好み |
 | `src/store/presetActions.ts` | プリセットを開く・初期設定に戻す・共有リンク（保存先の切り替えは `workspace.ts`） |
+| `src/store/displayVariantActions.ts` | 表示用テクスチャ（衛星写真など）の切り替え。測定用データはそのままで、描く画像だけを差し替える（GPU への転送は `components/map/displayTextures.ts`） |
 
 ## 図法の実装メモ
 

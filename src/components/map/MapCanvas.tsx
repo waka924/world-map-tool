@@ -35,6 +35,9 @@ import { OVERLAY_THEMES } from './overlayTheme';
 import { gpuView, overlayCommon, screenLook } from './renderSpec';
 import { equirectViewSpec, projectionViewSpec } from '../../lib/geo/outputProjection';
 import { ensureLayerUploaded, hasUploadFailed, isPinned, isUploading, registerLayerRenderer } from './layerUpload';
+import { syncDisplayTextures } from '../../store/displayVariantActions';
+import { useDisplayVariantStore } from '../../store/displayVariantStore';
+import { DisplayVariantSwitch } from './DisplayVariantSwitch';
 import { pixelInWorker } from '../../workers/analysisClient';
 import { MeasureHud } from './MeasureHud';
 import { AREA_COLOR, drawOverlay } from './overlayDraw';
@@ -301,6 +304,8 @@ export function MapCanvas() {
       }
       // 領海・EEZ のグリッド（計算済みでまだ載っていなければ）
       ensureMaritimeOnGpu(() => requestRender());
+      // 表示用テクスチャ（衛星写真など）。失われていたら載せ直し、関係のなくなったものは捨てる
+      syncDisplayTextures(s.target?.id ?? null, () => requestRender());
     };
 
     const draftColor = () => {
@@ -411,6 +416,10 @@ export function MapCanvas() {
     });
     const unsubMask = useSelectionMaskStore.subscribe((s, prev) => {
       if (s.mask !== prev.mask) requestRender();
+    });
+    // 表示用テクスチャの切り替え（表の色だけが変わる。視点・選択・計測には触れない）
+    const unsubVariant = useDisplayVariantStore.subscribe((s, prev) => {
+      if (s.shown !== prev.shown || s.targetId !== prev.targetId || s.variants !== prev.variants) requestRender();
     });
     const unsubReproj = useReprojectStore.subscribe((s, prev) => {
       if (s.preview !== prev.preview || s.settings.previewOpacity !== prev.settings.previewOpacity) requestRender();
@@ -896,6 +905,7 @@ export function MapCanvas() {
       unsubMask();
       unsubMaritime();
       unsubReproj();
+      unsubVariant();
       ro.disconnect();
       cancelAnimationFrame(raf);
       if (commitTimer) clearTimeout(commitTimer);
@@ -944,6 +954,7 @@ export function MapCanvas() {
 
       {mode !== 'select' && hasWorld && <MeasureHud />}
       {hasWorld && <SelectionChip />}
+      {hasWorld && <DisplayVariantSwitch />}
       {viewMode === 'projection' && hasWorld && <ProjectionHud />}
       {viewMode === 'projection' && hasWorld && <ProjectionCompass />}
 

@@ -31,6 +31,8 @@ import {
 } from '../../lib/geo/outputProjection';
 import { buildProjectionExportMeta, metaSidecarName, type ProjectionExportMeta } from '../../lib/geo/projectionMeta';
 import { useAppStore, type AppState, type ExportBackground, type ThemeMode } from '../../store/appStore';
+import { displayBaseKey, useDisplayVariantStore } from '../../store/displayVariantStore';
+import { fileNameOfUrl } from '../../lib/preset/presetUrl';
 import { useProjExportHistory } from '../../store/projectionExportHistory';
 import { computeMaritimeNow, ensureMaritimeGpuReady, exportMaritimeLayer, maritimeOverlay } from '../../store/maritimeActions';
 import { useMaritimeStore } from '../../store/maritimeStore';
@@ -108,6 +110,12 @@ function baseName(st: AppState): string {
   return (worldOf(st)?.name ?? 'map').replace(/\.png$/i, '');
 }
 
+/** 地図を描いた書き出しのファイル名の元：表示用の画像（衛星写真など）で描いたなら、その画像の名前 */
+function drawnBaseName(st: AppState): string {
+  const base = displayBaseKey(useDisplayVariantStore.getState(), st.target?.id);
+  return base ? fileNameOfUrl(base, 'map').replace(/\.[A-Za-z0-9]+$/, '') : baseName(st);
+}
+
 // ---------------------------------------------------------------------------
 // 指定サイズで描き直す（高解像度）
 // ---------------------------------------------------------------------------
@@ -173,7 +181,7 @@ export async function exportMapPng(): Promise<void> {
     const { png } = await encodePngInWorker(rgba, width, height);
     const sel = st.selectedKey !== null ? st.palette[keyToHex(st.selectedKey)]?.name : '';
     const filename = exportFileName({
-      baseName: baseName(st),
+      baseName: drawnBaseName(st),
       output: out,
       selection: sel || undefined,
       width,
@@ -276,7 +284,7 @@ export async function exportNativeProjectionPng(): Promise<void> {
     st.setBusy({ label: 'PNG にエンコード中…', ratio: null });
     const { png } = await encodePngInWorker(rgba, spec.width, spec.height);
     const filename = exportFileName({
-      baseName: baseName(st),
+      baseName: drawnBaseName(st),
       output: out,
       variant: 'native',
       width: spec.width,

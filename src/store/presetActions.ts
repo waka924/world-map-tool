@@ -5,18 +5,28 @@
  * - プリセットごとに localStorage の保存先を分ける（ローカル作業のパレット・計測を上書きしない）。
  * - 初めて開いたとき（または「初期設定に戻す」）だけ、同梱の palette.json・measurements.json・惑星半径・初期表示を当てる。
  *   2 回目以降はその利用者が編集した内容（ブラウザに保存されたもの）で開く。
+ * - 測定（面積・連結成分・領海/EEZ・クリック判定）は measureUrl（なければ mapUrl）の PNG から作る。
+ *   displayVariants があれば、画面と図法書き出しに描く画像（表）だけを別に選べる（displayVariantActions）。
  */
 
 import { copyText } from '../lib/browser';
 import { parseMeasurements } from '../lib/io/measurementsIO';
 import { parsePalette } from '../lib/io/paletteIO';
 import { fetchText, fetchWithProgress, formatProgress, progressRatio } from '../lib/preset/fetchProgress';
-import { findPreset, parseManifest, presetRadiusKm, type PresetDefaultView, type PresetEntry } from '../lib/preset/manifest';
+import {
+  findPreset,
+  parseManifest,
+  presetMeasureUrl,
+  presetRadiusKm,
+  type PresetDefaultView,
+  type PresetEntry,
+} from '../lib/preset/manifest';
 import { choosePreset, fileNameOfUrl, manifestUrl, presetShareUrl, resolvePresetAsset } from '../lib/preset/presetUrl';
 import { hasNsData, LOCAL_NS, presetNs } from '../lib/workspace/nsStorage';
 import { loadImageFile } from './actions';
 import { APP_STORE_KEY, useAppStore } from './appStore';
 import { loadRegionMapFile, removeRegionMap } from './boundaryActions';
+import { initDisplayVariants } from './displayVariantActions';
 import { usePresetStore } from './presetStore';
 import { clearWorkspaceData, replaceMapParam, switchWorkspace } from './workspace';
 import { getWorkspaceNs, safeLocalStorage, setWorkspacePaused } from './workspaceNs';
@@ -168,9 +178,10 @@ function applyInitialView(v: PresetDefaultView | undefined): void {
 
 /**
  * プリセットを開く。
- * 1. ベースマップ PNG をダウンロード（進捗を表示。失敗したらいまの作業はそのまま）
+ * 1. 測定用 PNG をダウンロード（進捗を表示。失敗したらいまの作業はそのまま）
  * 2. 保存先をそのプリセットに切り替え、初めてなら同梱の初期設定を当てる
- * 3. 画像を読み込み、海域区分マップ・初期表示を当て、URL を ?map=<id> にする
+ * 3. 画像を読み込み、表示の候補・海域区分マップ・初期表示を当て、URL を ?map=<id> にする
+ *    （衛星写真などの表示用の画像は、ここでは取得しない。既定の候補か、利用者が選んだときに取得する）
  */
 export async function openPreset(id: string): Promise<void> {
   const ps = usePresetStore.getState();
@@ -190,7 +201,7 @@ export async function openPreset(id: string): Promise<void> {
   let switched = false;
   try {
     // 1. ダウンロード（同梱の JSON も並行して取る）
-    const mapHref = resolvePresetAsset(entry.mapUrl, base);
+    const mapHref = resolvePresetAsset(presetMeasureUrl(entry), base);
     const label = `「${entry.title}」をダウンロード中…`;
     st.setBusy({ label, ratio: null });
     const textsP = fresh ? fetchPresetTexts(entry, base) : Promise.resolve<PresetTexts>({ palette: null, measurements: null });
@@ -214,6 +225,7 @@ export async function openPreset(id: string): Promise<void> {
     if (!after || after.id === before) throw new Error('ベースマップを読み込めませんでした。');
 
     usePresetStore.setState({ current: entry });
+    initDisplayVariants(entry, base, after.id);
     replaceMapParam(entry.id);
     applyInitialView(entry.defaultView);
     if (entry.seaZonesUrl) {

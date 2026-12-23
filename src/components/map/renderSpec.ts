@@ -2,7 +2,7 @@
  * 地図を描くパラメータを 1 か所で組み立てる（画面の描画とすべての PNG 書き出しで同じ関数を使う）。
  *
  * - 視点（図法・中心・回転・範囲／正距円筒の表示）は lib/geo/outputProjection の ViewSpec。
- * - 見た目（レイヤー構成・海の透過・切り抜き・ハイライト・領海 EEZ・補間）は mapLook。
+ * - 見た目（レイヤー構成・海の透過・切り抜き・ハイライト・領海 EEZ・補間・表示用テクスチャ）は mapLook。
  * - 重ね描き（グリッド・スケールバー・海岸線・計測線）は overlayCommon。
  *
  * 画面と書き出しで意図して違うのは、ハイライト（画面はホバーも含む／書き出しは「強調」を選んだときの選択だけ）と
@@ -10,6 +10,7 @@
  */
 
 import type { ThemeMode, AppState } from '../../store/appStore';
+import { displayBaseKey, useDisplayVariantStore } from '../../store/displayVariantStore';
 import { maritimeOverlay } from '../../store/maritimeActions';
 import { highlightStyleOf, mapHighlightKey, selectionMaskRef } from '../../store/selectionActions';
 import type { ProjectionFrame } from '../../lib/geo/projection';
@@ -37,7 +38,12 @@ export interface MapLook {
   smooth: boolean;
   maritime: MaritimeOverlay | null;
   highlightStyle: HighlightStyle;
+  /** 計測対象の色の代わりに描く表示用テクスチャ（衛星写真など）。測定データの色で描くなら null */
+  base: string | null;
 }
+
+/** いま選ばれている表示用テクスチャ（画面と書き出しで同じ） */
+const baseOf = (s: AppState): string | null => displayBaseKey(useDisplayVariantStore.getState(), s.target?.id);
 
 const dimFor = (on: boolean, theme: ThemeMode): DimMode => (on ? (theme === 'light' ? 'lighten' : 'darken') : 'none');
 
@@ -54,6 +60,7 @@ export function screenLook(s: AppState, isProjection: boolean): MapLook {
     smooth: !s.settings.pixelated,
     maritime: maritimeOverlay(theme),
     highlightStyle: highlightStyleOf(s.settings),
+    base: baseOf(s),
   };
 }
 
@@ -74,6 +81,7 @@ export function exportLook(s: AppState, theme: ThemeMode, emphasize: boolean): M
     smooth: !s.settings.pixelated,
     maritime: maritimeOverlay(theme),
     highlightStyle: highlightStyleOf(s.settings),
+    base: baseOf(s),
   };
 }
 

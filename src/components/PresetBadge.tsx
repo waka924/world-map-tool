@@ -4,6 +4,7 @@ import { copyPresetShareLink, resetPresetToDefaults } from '../store/presetActio
 import { usePresetStore } from '../store/presetStore';
 import { Modal } from './ui/Dialogs';
 import { MenuItem, Popover } from './ui/Popover';
+import { PresetAttribution } from './PresetAttribution';
 import { PresetCredit } from './WelcomeScreen';
 
 /**
@@ -35,6 +36,11 @@ export function PresetBadge() {
             <div className="px-1 font-semibold text-slate-100">{current.title}</div>
             {current.description && <p className="mt-1 px-1 text-xs leading-relaxed text-slate-400">{current.description}</p>}
             <PresetCredit entry={current} className="mt-1 px-1" />
+            {current.attribution && (
+              <p className="mt-0.5 px-1 text-[11px] leading-relaxed text-slate-500">
+                <PresetAttribution items={current.attribution} />
+              </p>
+            )}
             <p className="mt-1 px-1 text-[11px] text-slate-500">惑星半径（初期設定）: {presetRadiusKm(current).toLocaleString()} km</p>
             <p className="my-2 rounded bg-slate-800/70 px-2 py-1.5 text-[11px] leading-relaxed text-slate-400">
               このマップで変えた国名・計測・設定は、このブラウザ内の
