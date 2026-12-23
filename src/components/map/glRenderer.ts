@@ -100,7 +100,21 @@ export interface RenderParams {
   preview?: { opacity: number } | null;
   /** 計測対象の色の代わりに描く表示用テクスチャ（setBaseImage の key）。null・未登録なら測定データの色で描く */
   base?: string | null;
+  /** 地図の上に重ねる地球全体 */
+  earth?: EarthOverlay | null;
 }
+
+/** 地図の上に重ねる地球全体の画像（key は setBaseImage の key。land なら二値画像の陸だけを単色で描く） */
+export interface EarthOverlay {
+  key: string;
+  land: boolean;
+  opacity: number;
+}
+
+/** 二値画像の海と陸の色（scripts/generate_earth_assets.py の SEA_RGB・LAND_RGB）と、重ねるときの陸の色 */
+const EARTH_SEA = [0x2e / 255, 0x6e / 255, 0x9e / 255] as const;
+const EARTH_LAND = [0xc8 / 255, 0xb9 / 255, 0x8f / 255] as const;
+const EARTH_TINT = [0.976, 0.451, 0.086] as const;
 
 export type DimMode = 'none' | 'darken' | 'lighten';
 
@@ -193,6 +207,8 @@ export interface ExportParams {
   selection?: SelectionMaskRef | null;
   /** 計測対象の色の代わりに描く表示用テクスチャ（setBaseImage の key） */
   base?: string | null;
+  /** 地図の上に重ねる地球全体 */
+  earth?: EarthOverlay | null;
 }
 
 export interface RendererOptions {
@@ -266,6 +282,10 @@ uniform sampler2D uRgba;
 // 表示用テクスチャ（衛星写真など。正距円筒の RGBA、ミップマップつき）。計測対象の色の代わりに描く
 uniform sampler2D uBase;
 uniform int uBaseOn;
+uniform int uEarthLand;     // 地球の重ね描き（uKind 3）：1 なら陸だけを単色で描く
+uniform vec3 uEarthSea;
+uniform vec3 uEarthLandRgb;
+uniform vec3 uEarthTint;
 uniform vec2 uBaseSize;     // 表示用テクスチャの大きさ（px。測定データと違ってもよい）
 out vec4 outColor;
 
@@ -536,6 +556,18 @@ void main() {
     return;
   }
 
+  if (uKind == 3) {
+    // 地球全体の重ね描き。陸だけのときは、海の色 → 陸の色の割合（縮小した海岸線では中間）を不透明度にする
+    vec3 e = textureGrad(uBase, texel / uImgSize, gx / uImgSize, gy / uImgSize).rgb;
+    if (uEarthLand == 1) {
+      vec3 d = uEarthLandRgb - uEarthSea;
+      float land = clamp(dot(e - uEarthSea, d) / dot(d, d), 0.0, 1.0);
+      if (land <= 0.0) discard;
+      outColor = vec4(uEarthTint, land * uOpacity);
+    } else outColor = vec4(e, uOpacity);
+    return;
+  }
+
   if (uIsolateOn == 1 && (flagsAt(texel) & F_ISOLATE) == 0u) discard;
 
   // 1 画面ピクセルあたりのテクセル数
@@ -627,6 +659,10 @@ const UNIFORM_NAMES = [
   'uBase',
   'uBaseOn',
   'uBaseSize',
+  'uEarthLand',
+  'uEarthSea',
+  'uEarthLandRgb',
+  'uEarthTint',
 ] as const;
 
 type Uniforms = Record<(typeof UNIFORM_NAMES)[number], WebGLUniformLocation | null>;
@@ -698,6 +734,7 @@ interface PassParams {
   selection: SelectionMaskRef | null;
   preview?: { opacity: number } | null;
   base: string | null;
+  earth: EarthOverlay | null;
 }
 
 /** 表示用テクスチャ（ミップマップつきの TEXTURE_2D） */
@@ -1270,6 +1307,23 @@ export class MapRenderer {
       // 参照オーバーレイは世界サイズに引き伸ばして重ねる（シェーダーで画像 px に換算）
       drawWorld();
     }
+    // 地球全体の重ね描き（緯度・経度をそろえて重ねる）
+    const earth = p.earth ? this.baseImages.get(p.earth.key) : undefined;
+    if (p.earth && earth && p.earth.opacity > 0) {
+      gl.uniform1i(u.uKind, 3);
+      gl.uniform1i(u.uNeedGrad, 1);
+      gl.activeTexture(gl.TEXTURE5);
+      gl.bindTexture(gl.TEXTURE_2D, earth.tex);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.uniform2i(u.uImgSizeI, earth.w, earth.h);
+      gl.uniform2f(u.uImgSize, earth.w, earth.h);
+      gl.uniform1f(u.uOpacity, Math.min(1, p.earth.opacity));
+      gl.uniform1i(u.uEarthLand, p.earth.land ? 1 : 0);
+      gl.uniform3f(u.uEarthSea, ...EARTH_SEA);
+      gl.uniform3f(u.uEarthLandRgb, ...EARTH_LAND);
+      gl.uniform3f(u.uEarthTint, ...EARTH_TINT);
+      drawWorld();
+    }
     // 逆投影の一時プレビュー（いちばん上に重ねる）
     if (p.preview && p.preview.opacity > 0 && this.previewTex) {
       gl.uniform1i(u.uKind, 2);
@@ -1330,6 +1384,7 @@ export class MapRenderer {
       selection: p.selection ?? null,
       preview: p.preview ?? null,
       base: p.base ?? null,
+      earth: p.earth ?? null,
     });
   }
 
@@ -1392,6 +1447,7 @@ export class MapRenderer {
           hl: p.highlightStyle ?? DEFAULT_HIGHLIGHT_STYLE,
           selection: p.selection ?? null,
           base: p.base ?? null,
+          earth: p.earth ?? null,
         });
         gl.readPixels(0, 0, width, rows, gl.RGBA, gl.UNSIGNED_BYTE, band);
         // GL は下から上へ並ぶので上下を入れ替えて格納

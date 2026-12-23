@@ -30,6 +30,7 @@ import type { Measurement } from '../../lib/model';
 import type { Draft } from '../../store/appStore';
 import type { BoundaryLayer } from './boundaryLayers';
 import { coastVectors, type CoastLines } from './coastPaths';
+import { drawCompareProjection, type CompareLayer } from './compareDraw';
 import { AREA_COLOR, dot, gridNoticeText, label } from './overlayDraw';
 
 interface Pt {
@@ -54,6 +55,8 @@ export interface ProjOverlayState {
   showGrid: boolean;
   gridStep: GridStepSetting;
   showScaleBar: boolean;
+  /** 上に置いた実在の国・大陸（「地球と比べる」） */
+  compare?: readonly CompareLayer[];
   radiusKm: number;
   measurements: readonly Measurement[];
   selectedMeasurementId: string | null;
@@ -291,6 +294,8 @@ export function drawProjectionOverlay(ctx: CanvasRenderingContext2D, s: ProjOver
       if (q) dot(ctx, q.x, q.y, 3, AREA_COLOR, '#0b0f17');
     }
   }
+
+  if (s.compare) drawCompareProjection(ctx, s.compare, s.frame, s.forExport);
 
   // --- 保存済み計測 ---
   const editingId = s.draft?.editingId ?? null;

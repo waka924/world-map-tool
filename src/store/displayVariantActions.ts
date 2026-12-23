@@ -15,6 +15,7 @@ import { layerRenderer } from '../components/map/layerUpload';
 import { resolveDisplayVariants } from '../lib/preset/displayVariants';
 import type { PresetEntry } from '../lib/preset/manifest';
 import { useAppStore } from './appStore';
+import { useCompareStore } from './compareStore';
 import {
   displayBaseKey,
   EMPTY_DISPLAY_VARIANTS,
@@ -108,7 +109,16 @@ export function syncDisplayTextures(targetId: string | null, onReady: () => void
       if (v.kind === 'image' && (s.status[v.id]?.state === 'ready' || v.id === s.selected)) keep.add(v.url);
     }
   }
-  for (const k of r.baseImageKeys()) if (!keep.has(k) && !isBaseImageUploading(k)) r.removeBaseImage(k);
+  // 「地球と比べる」で重ねている地球の画像。失われていたら載せ直す
+  const { earthShown, earthLoading } = useCompareStore.getState();
+  if (earthShown) {
+    keep.add(earthShown.key);
+    if (!r.hasBaseImage(earthShown.key) && !isBaseImageUploading(earthShown.key) && !reloadFailed.has(earthShown.key)) {
+      const key = earthShown.key;
+      ensureBaseImage(key).then(onReady, () => reloadFailed.add(key));
+    }
+  }
+  if (!earthLoading) for (const k of r.baseImageKeys()) if (!keep.has(k) && !isBaseImageUploading(k)) r.removeBaseImage(k);
   const key = displayBaseKey(s, targetId);
   if (!key || r.hasBaseImage(key) || isBaseImageUploading(key) || reloadFailed.has(key)) return;
   ensureBaseImage(key).then(onReady, (e: unknown) => {

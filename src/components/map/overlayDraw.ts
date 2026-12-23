@@ -1,3 +1,4 @@
+import { drawCompareEquirect, type CompareLayer } from './compareDraw';
 import { polylineLength } from '../../lib/geo/distance';
 import { geodesicPolylinePaths, interpolateGreatCircle, splitAtAntimeridian } from '../../lib/geo/geodesic';
 import type { LatLon } from '../../lib/geo/coords';
@@ -30,6 +31,8 @@ export interface OverlayState {
   worldW: number;
   worldH: number;
   showGrid: boolean;
+  /** 上に置いた実在の国・大陸（「地球と比べる」） */
+  compare?: readonly CompareLayer[];
   gridStep: GridStepSetting;
   measurements: readonly Measurement[];
   selectedMeasurementId: string | null;
@@ -113,6 +116,9 @@ export function drawOverlay(canvas: HTMLCanvasElement, s: OverlayState): void {
     });
     ctx.restore();
   }
+
+  if (s.compare)
+    drawCompareEquirect(ctx, s.compare, { ox: view.ox, oy: view.oy, w: s.worldW * view.scale, h: s.worldH * view.scale }, s.forExport);
 
   const strokePaths = (paths: LatLon[][], color: string, width: number, dash: number[] = []) => {
     ctx.lineJoin = 'round';

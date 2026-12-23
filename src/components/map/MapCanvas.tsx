@@ -38,6 +38,11 @@ import { ensureLayerUploaded, hasUploadFailed, isPinned, isUploading, registerLa
 import { syncDisplayTextures } from '../../store/displayVariantActions';
 import { useDisplayVariantStore } from '../../store/displayVariantStore';
 import { DisplayVariantSwitch } from './DisplayVariantSwitch';
+import { ComparePanel } from './ComparePanel';
+import { hitCompareShape } from './compareDraw';
+import { moveCenter } from '../../lib/compare/shapes';
+import { updateShape } from '../../store/compareActions';
+import { useCompareStore } from '../../store/compareStore';
 import { pixelInWorker } from '../../workers/analysisClient';
 import { MeasureHud } from './MeasureHud';
 import { AREA_COLOR, drawOverlay } from './overlayDraw';
@@ -82,6 +87,8 @@ type Gesture =
       pointerId: number;
     }
   | { kind: 'vertex'; index: number; pointerId: number }
+  /** 置いた実在の国・大陸を動かす（つかんだ地点 grab がカーソルに付いてくる） */
+  | { kind: 'shape'; uid: string; grab: LatLon; center: LatLon; pointerId: number }
   | null;
 
 type ProjDragMode = 'free' | 'locked' | 'spin';
@@ -120,6 +127,7 @@ export function MapCanvas() {
     let gesture: Gesture = null;
     let spaceHeld = false;
     let hoverVertex: number | null = null;
+    let hoverShape = false;
     let cursorLatLon: LatLon | null = null;
     let raf = 0;
     let hadWorld = false;
@@ -421,6 +429,10 @@ export function MapCanvas() {
     const unsubVariant = useDisplayVariantStore.subscribe((s, prev) => {
       if (s.shown !== prev.shown || s.targetId !== prev.targetId || s.variants !== prev.variants) requestRender();
     });
+    const unsubCompare = useCompareStore.subscribe((s, prev) => {
+      if (s.placed !== prev.placed || s.shapes !== prev.shapes || s.selectedUid !== prev.selectedUid) requestRender();
+      if (s.earthShown !== prev.earthShown || s.earthOpacity !== prev.earthOpacity) requestRender();
+    });
     const unsubReproj = useReprojectStore.subscribe((s, prev) => {
       if (s.preview !== prev.preview || s.settings.previewOpacity !== prev.settings.previewOpacity) requestRender();
     });
@@ -546,11 +558,20 @@ export function MapCanvas() {
       let c = m === 'select' ? 'default' : 'crosshair';
       if (m === 'select' && store.getState().tab === 'maritime' && useMaritimeStore.getState().pick) c = 'cell';
       if (spaceHeld) c = 'grab';
-      if (hoverVertex !== null) c = 'move';
+      if (hoverVertex !== null || hoverShape) c = 'move';
       if (gesture?.kind === 'pan' || gesture?.kind === 'rotate') c = 'grabbing';
-      if (gesture?.kind === 'vertex') c = 'move';
+      if (gesture?.kind === 'vertex' || gesture?.kind === 'shape') c = 'move';
       container.style.cursor = c;
     }
+
+    /** 選択モードで、その画面位置にある実在の国・大陸（「地球と比べる」で置いたもの） */
+    const shapeAt = (x: number, y: number) => {
+      const s = store.getState();
+      if (s.mode !== 'select' || useCompareStore.getState().placed.length === 0) return null;
+      const ll = toLatLon(x, y);
+      const p = ll && hitCompareShape(s.settings.radiusKm, ll);
+      return p ? { p, ll } : null;
+    };
 
     // --- クリック処理 ---
     const handleClick = (x: number, y: number) => {
@@ -646,7 +667,11 @@ export function MapCanvas() {
             };
       } else if (e.button === 0) {
         const vi = hitDraftVertex(x, y);
+        const hit = vi === null ? shapeAt(x, y) : null;
+        if (hit) useCompareStore.setState({ selectedUid: hit.p.uid });
         if (vi !== null) gesture = { kind: 'vertex', index: vi, pointerId: e.pointerId };
+        else if (hit)
+          gesture = { kind: 'shape', uid: hit.p.uid, grab: hit.ll, center: { lat: hit.p.lat, lon: hit.p.lon }, pointerId: e.pointerId };
         else
           gesture = {
             kind: 'pending',
@@ -713,7 +738,11 @@ export function MapCanvas() {
           const lon = Math.max(-180, Math.min(180, ll.lon));
           store.getState().moveDraftPoint(gesture.index, { lat, lon });
         }
+      } else if (gesture?.kind === 'shape') {
+        const ll = toLatLon(x, y);
+        if (ll) updateShape(gesture.uid, moveCenter(gesture.center, gesture.grab, ll));
       } else if (!gesture) {
+        hoverShape = shapeAt(x, y) !== null;
         const hv = hitDraftVertex(x, y);
         if (hv !== hoverVertex) hoverVertex = hv;
       }
@@ -906,6 +935,7 @@ export function MapCanvas() {
       unsubMaritime();
       unsubReproj();
       unsubVariant();
+      unsubCompare();
       ro.disconnect();
       cancelAnimationFrame(raf);
       if (commitTimer) clearTimeout(commitTimer);
@@ -954,7 +984,12 @@ export function MapCanvas() {
 
       {mode !== 'select' && hasWorld && <MeasureHud />}
       {hasWorld && <SelectionChip />}
-      {hasWorld && <DisplayVariantSwitch />}
+      {hasWorld && (
+        <div className="pointer-events-none absolute bottom-3 right-3 z-20 flex flex-col items-end gap-2">
+          <ComparePanel />
+          <DisplayVariantSwitch />
+        </div>
+      )}
       {viewMode === 'projection' && hasWorld && <ProjectionHud />}
       {viewMode === 'projection' && hasWorld && <ProjectionCompass />}
 

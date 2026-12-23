@@ -10,13 +10,24 @@
  */
 
 import type { ThemeMode, AppState } from '../../store/appStore';
+import { earthOverlayParam } from '../../store/compareActions';
 import { displayBaseKey, useDisplayVariantStore } from '../../store/displayVariantStore';
 import { maritimeOverlay } from '../../store/maritimeActions';
 import { highlightStyleOf, mapHighlightKey, selectionMaskRef } from '../../store/selectionActions';
 import type { ProjectionFrame } from '../../lib/geo/projection';
 import type { ViewSpec } from '../../lib/geo/outputProjection';
 import { buildBoundaryLayers } from './boundaryLayers';
-import type { DimMode, HighlightStyle, MaritimeOverlay, ProjectionView, RenderLayer, SelectionMaskRef, View } from './glRenderer';
+import { compareLayers } from './compareDraw';
+import type {
+  DimMode,
+  EarthOverlay,
+  HighlightStyle,
+  MaritimeOverlay,
+  ProjectionView,
+  RenderLayer,
+  SelectionMaskRef,
+  View,
+} from './glRenderer';
 import { waterHiddenKeys } from './hiddenKeys';
 
 /** 描画するレイヤー（下に重ねる参照 → 計測対象 → 上に重ねる参照） */
@@ -40,6 +51,8 @@ export interface MapLook {
   highlightStyle: HighlightStyle;
   /** 計測対象の色の代わりに描く表示用テクスチャ（衛星写真など）。測定データの色で描くなら null */
   base: string | null;
+  /** 地図の上に重ねる地球全体（「地球と比べる」） */
+  earth: EarthOverlay | null;
 }
 
 /** いま選ばれている表示用テクスチャ（画面と書き出しで同じ） */
@@ -61,6 +74,7 @@ export function screenLook(s: AppState, isProjection: boolean): MapLook {
     maritime: maritimeOverlay(theme),
     highlightStyle: highlightStyleOf(s.settings),
     base: baseOf(s),
+    earth: earthOverlayParam(),
   };
 }
 
@@ -82,6 +96,7 @@ export function exportLook(s: AppState, theme: ThemeMode, emphasize: boolean): M
     maritime: maritimeOverlay(theme),
     highlightStyle: highlightStyleOf(s.settings),
     base: baseOf(s),
+    earth: earthOverlayParam(),
   };
 }
 
@@ -92,6 +107,7 @@ export function overlayCommon(s: AppState) {
     radiusKm: s.settings.radiusKm,
     measurements: s.measurements,
     boundaries: buildBoundaryLayers(s),
+    compare: compareLayers(s.settings.radiusKm),
     areaPolygon: s.tab === 'coast' ? s.areaFilter : null,
   };
 }

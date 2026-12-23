@@ -18,7 +18,7 @@ export function DisplayVariantSwitch() {
   const ratio = loading ? status[loading.id]?.ratio : null;
   return (
     <div
-      className="absolute bottom-3 right-3 z-10 flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-900/92 py-1 pl-3 pr-1 text-xs text-slate-300 shadow-xl backdrop-blur"
+      className="pointer-events-auto flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-900/92 py-1 pl-3 pr-1 text-xs text-slate-300 shadow-xl backdrop-blur"
       onPointerDown={(e) => e.stopPropagation()}
       onWheel={(e) => e.stopPropagation()}
       data-testid="display-variant-switch"

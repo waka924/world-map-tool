@@ -12,13 +12,14 @@ import { LOCAL_NS, nsKey } from '../lib/workspace/nsStorage';
 import { EARTH_MEAN_RADIUS_KM } from '../lib/geo/constants';
 import { APP_STORE_KEY, DEFAULT_COAST_EPS_KM, DEFAULT_PROJECTION, useAppStore } from './appStore';
 import { removeRegionMap } from './boundaryActions';
+import { COMPARE_STORE_KEY, EMPTY_COMPARE, useCompareStore } from './compareStore';
 import { LAND_STORE_KEY, useLandStore } from './landStore';
 import { MARITIME_STORE_KEY, useMaritimeStore } from './maritimeStore';
 import { usePresetStore } from './presetStore';
 import { getWorkspaceNs, safeLocalStorage, setWorkspaceNs, setWorkspacePaused } from './workspaceNs';
 
 /** 名前空間ごとに保存するストアのキー（uiStore は画面の配置なので全体で共通） */
-export const NAMESPACED_KEYS = [APP_STORE_KEY, LAND_STORE_KEY, MARITIME_STORE_KEY] as const;
+export const NAMESPACED_KEYS = [APP_STORE_KEY, LAND_STORE_KEY, MARITIME_STORE_KEY, COMPARE_STORE_KEY] as const;
 
 /** マップごとの保存項目を既定値に戻す（保存がない名前空間に切り替えたとき、前の作業の値が残らないように） */
 export function resetPerMapState(): void {
@@ -36,12 +37,14 @@ export function resetPerMapState(): void {
   }));
   useLandStore.setState({ settings: DEFAULT_LAND_SETTINGS, meta: {} });
   useMaritimeStore.setState({ settings: DEFAULT_MARITIME_SETTINGS, bodies: {} });
+  useCompareStore.setState(EMPTY_COMPARE);
 }
 
 async function rehydrateAll(): Promise<void> {
   await useAppStore.persist.rehydrate();
   await useLandStore.persist.rehydrate();
   await useMaritimeStore.persist.rehydrate();
+  await useCompareStore.persist.rehydrate();
 }
 
 /** 保存先を ns に切り替え、各ストアをその保存先から読み直す */

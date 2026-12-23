@@ -439,7 +439,7 @@ function compositeOverlay(
   show: { grid: boolean; scaleBar: boolean; lines: boolean },
 ): void {
   const common = overlayCommon(st);
-  const lines = show.lines ? common : { ...common, measurements: [], boundaries: [], areaPolygon: null };
+  const lines = show.lines ? common : { ...common, measurements: [], boundaries: [], compare: [], areaPolygon: null };
   const { width, height, k } = spec;
   const bandH = Math.max(1, Math.min(height, Math.floor((8 * 1024 * 1024) / width)));
   const canvas = document.createElement('canvas');
