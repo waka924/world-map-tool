@@ -21,7 +21,7 @@ export function PresetBadge() {
         align="right"
         title="登録済みマップの情報・共有リンク"
         label={
-          <span className="flex max-w-40 items-center gap-1.5 xl:max-w-64">
+          <span className="flex max-w-36 items-center gap-1.5 min-[1400px]:max-w-64">
             <span aria-hidden="true" className="text-sky-400">
               ◆
             </span>

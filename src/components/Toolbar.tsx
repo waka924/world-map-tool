@@ -5,6 +5,7 @@ import { useAppStore, type Mode, type ViewMode } from '../store/appStore';
 import { copyPresetShareLink } from '../store/presetActions';
 import { usePresetStore } from '../store/presetStore';
 import { useUiStore } from '../store/uiStore';
+import { AppModeSwitch } from './AppModeSwitch';
 import { PresetBadge } from './PresetBadge';
 import { GridStepSelect } from './GridStepSelect';
 import { LayerPanel } from './panels/LayerPanel';
@@ -53,13 +54,13 @@ export function Toolbar() {
   const setHelpOpen = useUiStore((s) => s.setHelpOpen);
 
   return (
-    <header className="flex h-12 shrink-0 items-center gap-3 border-b border-slate-800 bg-slate-900 px-3">
-      <div className="flex items-center gap-2 pr-2">
+    <header className="flex h-12 shrink-0 items-center gap-2 border-b border-slate-800 bg-slate-900 px-3 min-[1560px]:gap-3">
+      <div className="flex shrink-0 items-center gap-2 min-[1560px]:pr-2">
         <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="h-6 w-6" />
-        <span className="hidden text-sm font-semibold text-slate-100 xl:inline">球面計測ツール</span>
+        <AppModeSwitch compact />
       </div>
 
-      <nav className="flex items-center rounded-lg bg-slate-800/80 p-0.5" aria-label="モード">
+      <nav className="flex shrink-0 items-center rounded-lg bg-slate-800/80 p-0.5" aria-label="モード">
         {MODES.map((m) => {
           const active = mode === m.mode;
           return (
@@ -68,18 +69,18 @@ export function Toolbar() {
               type="button"
               title={`${m.title}（${m.key}）`}
               onClick={() => setMode(m.mode)}
-              className={`rounded-md px-3 py-1 text-sm transition-colors ${
+              className={`whitespace-nowrap rounded-md px-2 py-1 text-sm transition-colors min-[1560px]:px-3 ${
                 active ? 'bg-sky-600 text-white shadow' : 'text-slate-300 hover:bg-slate-700 hover:text-slate-50'
               }`}
             >
               {m.label}
-              <kbd className="ml-1.5 hidden text-[10px] opacity-60 lg:inline">{m.key}</kbd>
+              <kbd className="ml-1.5 hidden text-[10px] opacity-60 min-[1560px]:inline">{m.key}</kbd>
             </button>
           );
         })}
       </nav>
 
-      <nav className="flex items-center rounded-lg bg-slate-800/80 p-0.5" aria-label="表示">
+      <nav className="flex shrink-0 items-center rounded-lg bg-slate-800/80 p-0.5" aria-label="表示">
         {VIEWS.map((v) => {
           const active = viewMode === v.view;
           return (
@@ -88,7 +89,7 @@ export function Toolbar() {
               type="button"
               title={v.title}
               onClick={() => setViewMode(v.view)}
-              className={`rounded-md px-3 py-1 text-sm transition-colors ${
+              className={`whitespace-nowrap rounded-md px-2 py-1 text-sm transition-colors min-[1560px]:px-3 ${
                 active ? 'bg-indigo-600 text-white shadow' : 'text-slate-300 hover:bg-slate-700 hover:text-slate-50'
               }`}
             >
@@ -176,7 +177,7 @@ export function Toolbar() {
           onClick={() => setHelpOpen(true)}
           title="使い方（ヘルプ）"
           aria-label="使い方（ヘルプ）"
-          className="flex h-7 w-7 items-center justify-center rounded-full border border-slate-700 text-sm font-semibold text-slate-300 hover:bg-slate-800 hover:text-slate-50"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-slate-700 text-sm font-semibold text-slate-300 hover:bg-slate-800 hover:text-slate-50"
         >
           ？
         </button>
@@ -269,7 +270,7 @@ function RadiusInput() {
   const isDefault = radius === EARTH_MEAN_RADIUS_KM;
 
   return (
-    <div className="flex items-center gap-1.5 text-sm" title="惑星半径（面積・距離の計算に使用）">
+    <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-sm" title="惑星半径（面積・距離の計算に使用）">
       <span className="text-slate-400">半径</span>
       <input
         value={text}
@@ -290,7 +291,7 @@ function RadiusInput() {
         type="button"
         disabled={isDefault}
         onClick={() => updateSettings({ radiusKm: EARTH_MEAN_RADIUS_KM })}
-        className="rounded px-1.5 py-1 text-xs text-slate-400 hover:bg-slate-800 hover:text-slate-50 disabled:opacity-30"
+        className={`rounded px-1.5 py-1 text-xs text-slate-400 hover:bg-slate-800 hover:text-slate-50 disabled:opacity-30 ${isDefault ? 'hidden min-[1560px]:inline' : ''}`}
         title={`地球の平均半径 ${EARTH_MEAN_RADIUS_KM} km に戻す`}
       >
         リセット
@@ -300,7 +301,7 @@ function RadiusInput() {
 }
 
 /** ライト／ダークの切り替え（設定はブラウザに保存される） */
-function ThemeToggle() {
+export function ThemeToggle() {
   const theme = useAppStore((s) => s.settings.theme);
   const updateSettings = useAppStore((s) => s.updateSettings);
   const next = theme === 'light' ? 'dark' : 'light';
@@ -310,10 +311,10 @@ function ThemeToggle() {
       onClick={() => updateSettings({ theme: next })}
       title={theme === 'light' ? 'ダークモードに切り替え' : 'ライトモードに切り替え'}
       aria-label={theme === 'light' ? 'ダークモードに切り替え' : 'ライトモードに切り替え'}
-      className="flex items-center gap-1 rounded-md border border-slate-700 px-2 py-1 text-sm text-slate-300 hover:bg-slate-800"
+      className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-slate-700 px-2 py-1 text-sm text-slate-300 hover:bg-slate-800"
     >
       <span aria-hidden="true">{theme === 'light' ? '☀' : '☾'}</span>
-      <span className="hidden lg:inline">{theme === 'light' ? 'ライト' : 'ダーク'}</span>
+      <span className="hidden min-[1560px]:inline">{theme === 'light' ? 'ライト' : 'ダーク'}</span>
     </button>
   );
 }

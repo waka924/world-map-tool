@@ -12,6 +12,18 @@ export function downloadText(filename: string, text: string, mime = 'text/plain'
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** バイト列をファイルとしてダウンロード */
+export function downloadBytes(filename: string, data: Uint8Array<ArrayBuffer>, mime: string): void {
+  const url = URL.createObjectURL(new Blob([data], { type: mime }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
 /** クリップボードへコピー（非対応環境では textarea 経由でフォールバック） */
 export async function copyText(text: string): Promise<void> {
   try {

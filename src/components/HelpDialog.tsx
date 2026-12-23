@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from 'react';
+import { useAppModeStore } from '../store/appModeStore';
 import { useUiStore } from '../store/uiStore';
 import { Modal } from './ui/Dialogs';
 
@@ -19,6 +20,7 @@ const Kbd = ({ children }: { children: ReactNode }) => (
 export function HelpDialog() {
   const open = useUiStore((s) => s.helpOpen);
   const setOpen = useUiStore((s) => s.setHelpOpen);
+  const coloring = useAppModeStore((s) => s.mode === 'coloring');
   // Esc で閉じる（開いた直後はフォーカスがツールバーのボタンにあるので、ウィンドウで受ける）
   useEffect(() => {
     if (!open) return;
@@ -32,6 +34,20 @@ export function HelpDialog() {
   const close = () => setOpen(false);
   return (
     <Modal title="使い方" onClose={close} wide>
+      {coloring ? <ColoringHelp /> : <SphereHelp />}
+      <div className="flex justify-end">
+        <button type="button" className="rounded-md bg-slate-700 px-3 py-1.5 text-sm text-slate-100 hover:bg-slate-600" onClick={close}>
+          閉じる
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+/** 球面計測モードの使い方 */
+function SphereHelp() {
+  return (
+    <>
       <Section title="はじめに">
         <p>
           正距円筒図法（横:縦 = 2:1）のベタ塗り PNG をドロップするか、「ファイル →
@@ -97,11 +113,60 @@ export function HelpDialog() {
         </p>
         <p>表示には WebGL2 が必要です。画像はサーバーへ送信されず、すべてお使いのブラウザ内で処理されます。</p>
       </Section>
-      <div className="flex justify-end">
-        <button type="button" className="rounded-md bg-slate-700 px-3 py-1.5 text-sm text-slate-100 hover:bg-slate-600" onClick={close}>
-          閉じる
-        </button>
-      </div>
-    </Modal>
+      <Section title="白地図の塗り分け">
+        <p>
+          左上の「白地図塗り分け（行政区画）」に切り替えると、1 国の白地図を 4〜6
+          色で自動的に塗り分けられます（計測中の地図はそのまま残ります）。
+        </p>
+      </Section>
+    </>
+  );
+}
+
+/** 白地図塗り分けモードの使い方 */
+function ColoringHelp() {
+  return (
+    <>
+      <Section title="白地図塗り分けの流れ">
+        <ol className="list-decimal space-y-1 pl-5">
+          <li>CLIP STUDIO PAINT などで、境界線だけを表示した白地図を PNG で書き出す（地名や記号は非表示にする）</li>
+          <li>その PNG をこの画面にドロップする。縦横比は自由で、透過背景・白背景のどちらも自動で見分けます</li>
+          <li>右の「配色」で色の数・テーマを選び、気に入るまで「別パターンを試す」を押す</li>
+          <li>「書き出し」の透過 PNG を、元のファイルの線画レイヤーの真下に読み込む（大きさと解像度は元の画像と同じ）</li>
+        </ol>
+      </Section>
+      <Section title="地図の上での調整">
+        <ul className="list-disc space-y-1 pl-5">
+          <li>
+            <Kbd>V</Kbd> 隣接確認：クリックした区画の隣をオレンジの枠で示し、隣接数と色を表示
+          </li>
+          <li>
+            <Kbd>E</Kbd> 除外トグル：海・湖など塗らない区画を切り替え（画像の外周に接する区画は、はじめから除外）
+          </li>
+          <li>
+            <Kbd>G</Kbd> グループ化：本土と飛び地・離島などを順にクリックして 1 つの行政区画にまとめる。<Kbd>Enter</Kbd> で確定
+          </li>
+          <li>
+            <Kbd>P</Kbd> 色ピン留め：区画の色を固定し、ほかの区画を塗り直す
+          </li>
+          <li>
+            <Kbd>R</Kbd> 別パターン ／ <Kbd>L</Kbd> 線画の表示 ／ <Kbd>F</Kbd> 全体表示 ／ ホイール：ズーム ／ ドラッグ：移動
+          </li>
+        </ul>
+      </Section>
+      <Section title="うまく分かれないとき">
+        <ul className="list-disc space-y-1 pl-5">
+          <li>2 つの区画が 1 つになる：線が途切れています。「隙間閉じ」を 1〜3 px に上げてください</li>
+          <li>薄い線・細い線が無視される：「線検出しきい値」を、線を多く拾う側へ動かしてください</li>
+          <li>線の交点などに小さな区画ができる：「極小ゴミ領域の無視」を大きくしてください</li>
+          <li>
+            4 色で塗れず 5 色になる：飛び地をまとめると、4 色では塗り分けられない形になることがあります。そのときは自動で 1 色増やします
+          </li>
+        </ul>
+      </Section>
+      <Section title="データの保存">
+        <p>テーマ・色・書き出しの設定だけをこのブラウザに保存します。画像と手動の調整は保存されません。画像はサーバーへ送信されません。</p>
+      </Section>
+    </>
   );
 }

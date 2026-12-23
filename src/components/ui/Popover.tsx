@@ -42,7 +42,7 @@ export function Popover({
         onClick={() => setOpen((o) => !o)}
         className={
           buttonClassName ??
-          `flex items-center gap-1 rounded-md px-2.5 py-1.5 text-sm ${
+          `flex items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-1.5 text-sm ${
             open ? 'bg-slate-700 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-slate-50'
           }`
         }

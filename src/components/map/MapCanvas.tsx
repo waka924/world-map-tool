@@ -19,6 +19,7 @@ import {
 } from '../../lib/geo/projection';
 import { handleDroppedFiles } from '../../store/actions';
 import { WelcomeScreen } from '../WelcomeScreen';
+import { useAppModeStore } from '../../store/appModeStore';
 import { useAppStore, useCursorStore } from '../../store/appStore';
 import { roleOfKey } from '../../store/boundaryActions';
 import { notifySelectionLocked, pickLandAt, pickWaterAt, requestSelectColor, useSelectionMaskStore } from '../../store/selectionActions';
@@ -805,7 +806,7 @@ export function MapCanvas() {
 
     // --- キーボード ---
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isTypingTarget(e.target)) return;
+      if (isTypingTarget(e.target) || useAppModeStore.getState().mode !== 'sphere') return;
       const s = store.getState();
       if (e.key === ' ') {
         e.preventDefault();
